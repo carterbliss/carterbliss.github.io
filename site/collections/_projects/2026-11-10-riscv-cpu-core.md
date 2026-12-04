@@ -109,10 +109,6 @@ The core implements the RV32I base integer ISA (32-bit registers and datapath, 3
 <summary>RTL Design</summary>
 <div class="accordion-group-body">
 
-<div class="code-description">
-  <strong>Approach:</strong> The CPU core was written in SystemVerilog, implementing the RV32I datapath and control logic needed to execute R-type, I-type, and B-type instructions. The datapath covers instruction fetch, register file access, ALU operations, and the control signals that route data between them for each instruction class. Writing the control logic class-by-class, rather than attempting the full instruction set at once, kept each stage of the datapath verifiable in isolation before integrating the next instruction type.
-</div>
-
 <details>
 <summary>ALU</summary>
 <div class="code-description">
