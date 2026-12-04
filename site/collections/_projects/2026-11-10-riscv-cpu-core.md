@@ -7,12 +7,12 @@ image: '/images/riscv-layout.png'
 
 ## Overview
 
-As a Physical Design Engineer with Silicon Jackets, Georgia Tech's student-run silicon design team, I took an RV32I RISC-V CPU core through the full RTL-to-GDS flow: writing and verifying the core in SystemVerilog, synthesizing and closing timing in Synopsys Design Compiler, and completing place-and-route sign-off in Cadence Innovus and Pegasus. The goal was to build a core that could realistically tape out, not just simulate correctly, so every stage after RTL was judged against the same bar the team uses for our actual tapeout pipeline.
+To earn my role as a Physical Design Engineer with Silicon Jackets, I was required to take an RV32I RISC-V CPU core through the full RTL-to-GDS flow. I wrote the core RTL in SystemVerilog and designed a UVM-style testbench and test plan to verify its functionality. I then synthesized the design, closed timing, and completed place-and-route sign-off. The goal was to build a core that could realistically tape out, so every stage of this project was held to the same standard the team uses for our actual tapeout pipeline. In this project, I didn't just learn how to build a VLSI architecture and run a design flow. I learned how to truly engineer a design, from writing clean, working RTL to optimizing it for power and timing all the way through to layout.
 
 
 ## Technical Details
 
-The core implements the RV32I base integer ISA (32-bit registers and datapath, 32 general-purpose registers), with all R-type instructions and a subset of I-type and B-type instructions passing verification so far. Correctness was validated with a UVM-style testbench of 30+ constrained-random, functional, and assertion-based tests run in Cadence Xcelium and debugged in SimVision. Once functionally verified, the design moved into the physical design flow: synthesis in Synopsys Design Compiler with clock gating inserted via custom Tcl scripts, multi-corner static timing analysis across SS, TT, and FF libraries, and manual critical-path optimization that improved worst negative slack (WNS) by ~18% and total negative slack (TNS) by ~2%.
+This core implements an RV32I-style ISA (32-bit registers and datapath, 32 general-purpose registers), with all R-type instructions and a subset of I-type and B-type instructions passing verification so far. The RTL was designed and initially verified against a provided set of 12 functional tests.
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
