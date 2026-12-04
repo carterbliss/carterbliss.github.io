@@ -1,17 +1,17 @@
 ---
 date: 2026-11-10
-title: RISC-V CPU Core
+title: RV32I RISC-V CPU Core
 subtitle: Silicon Jackets – RTL Design & Physical Design
 image: '/images/project-1.jpg'
 ---
 
 ## Overview
 
-As a Physical Design Engineer with Silicon Jackets, Georgia Tech's student-run silicon design team, I took a RISC-V CPU core through the full RTL-to-GDS flow: writing and verifying the core in SystemVerilog, synthesizing and closing timing in Synopsys Design Compiler, and completing place-and-route sign-off in Cadence Innovus and Pegasus. The goal was to build a core that could realistically tape out, not just simulate correctly, so every stage after RTL was judged against the same bar the team uses for our actual tapeout pipeline.
+As a Physical Design Engineer with Silicon Jackets, Georgia Tech's student-run silicon design team, I took an RV32I RISC-V CPU core through the full RTL-to-GDS flow: writing and verifying the core in SystemVerilog, synthesizing and closing timing in Synopsys Design Compiler, and completing place-and-route sign-off in Cadence Innovus and Pegasus. The goal was to build a core that could realistically tape out, not just simulate correctly, so every stage after RTL was judged against the same bar the team uses for our actual tapeout pipeline.
 
 ## Technical Details
 
-The core implements the RISC-V base ISA datapath, with all R-type instructions and a subset of I-type and B-type instructions passing verification so far. Correctness was validated with a UVM-style testbench of 30+ constrained-random, functional, and assertion-based tests run in Cadence Xcelium and debugged in SimVision. Once functionally verified, the design moved into the physical design flow: synthesis in Synopsys Design Compiler with clock gating inserted via custom Tcl scripts, multi-corner static timing analysis across SS, TT, and FF libraries, and manual critical-path optimization that improved worst negative slack (WNS) by ~18% and total negative slack (TNS) by ~2%.
+The core implements the RV32I base integer ISA (32-bit registers and datapath, 32 general-purpose registers), with all R-type instructions and a subset of I-type and B-type instructions passing verification so far. Correctness was validated with a UVM-style testbench of 30+ constrained-random, functional, and assertion-based tests run in Cadence Xcelium and debugged in SimVision. Once functionally verified, the design moved into the physical design flow: synthesis in Synopsys Design Compiler with clock gating inserted via custom Tcl scripts, multi-corner static timing analysis across SS, TT, and FF libraries, and manual critical-path optimization that improved worst negative slack (WNS) by ~18% and total negative slack (TNS) by ~2%.
 
 ## Design Process
 
@@ -61,6 +61,22 @@ The core implements the RISC-V base ISA datapath, with all R-type instructions a
 .code-accordion .code-description strong {
   color: #c9d1d9;
 }
+.code-accordion .subsections {
+  padding: 4px 20px 14px;
+  background: #161b22;
+}
+.code-accordion .subsections details {
+  background: #0d1117;
+  margin-bottom: 8px;
+}
+.code-accordion .subsections summary {
+  padding: 10px 16px;
+  font-size: 14px;
+}
+.code-accordion .subsections .code-description {
+  background: #0d1117;
+  padding: 12px 16px;
+}
 </style>
 
 <div class="code-accordion">
@@ -68,7 +84,59 @@ The core implements the RISC-V base ISA datapath, with all R-type instructions a
 <details>
 <summary>RTL Design</summary>
 <div class="code-description">
-  <strong>Approach:</strong> The CPU core was written in SystemVerilog, implementing the RISC-V datapath and control logic needed to execute R-type, I-type, and B-type instructions. The datapath covers instruction fetch, register file access, ALU operations, and the control signals that route data between them for each instruction class. Writing the control logic class-by-class, rather than attempting the full instruction set at once, kept each stage of the datapath verifiable in isolation before integrating the next instruction type.
+  <strong>Approach:</strong> The CPU core was written in SystemVerilog, implementing the RV32I datapath and control logic needed to execute R-type, I-type, and B-type instructions. The datapath covers instruction fetch, register file access, ALU operations, and the control signals that route data between them for each instruction class. Writing the control logic class-by-class, rather than attempting the full instruction set at once, kept each stage of the datapath verifiable in isolation before integrating the next instruction type.
+</div>
+<div class="subsections">
+
+<details>
+<summary>ALU</summary>
+<div class="code-description">
+  Performs the RV32I integer operations on 32-bit operands: add/subtract, logical AND/OR/XOR, shifts (SLL, SRL, SRA), and set-less-than comparisons (SLT, SLTU).
+</div>
+</details>
+
+<details>
+<summary>Branch EQ</summary>
+<div class="code-description">
+  Compares the two source register values to resolve branch conditions and decide whether the next PC is the branch target or PC + 4.
+</div>
+</details>
+
+<details>
+<summary>Decode</summary>
+<div class="code-description">
+  Splits each 32-bit instruction into opcode, funct3/funct7, register addresses, and sign-extended immediate, and generates the control signals that steer the datapath for each instruction class.
+</div>
+</details>
+
+<details>
+<summary>Fetch</summary>
+<div class="code-description">
+  Holds the program counter, reads the current instruction from instruction memory, and selects the next PC (sequential or branch target).
+</div>
+</details>
+
+<details>
+<summary>Memory</summary>
+<div class="code-description">
+  Instruction and data memory interfaces for fetching instructions and servicing load/store accesses.
+</div>
+</details>
+
+<details>
+<summary>Register File</summary>
+<div class="code-description">
+  32 × 32-bit general-purpose registers with two read ports and one write port; register x0 is hardwired to zero.
+</div>
+</details>
+
+<details>
+<summary>CPU Top</summary>
+<div class="code-description">
+  Top-level module that instantiates and wires together fetch, decode, register file, ALU, branch logic, and memory into the full core.
+</div>
+</details>
+
 </div>
 </details>
 
