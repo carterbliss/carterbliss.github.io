@@ -7,12 +7,12 @@ image: '/images/riscv-virtuoso-layout.png'
 
 ## Overview
 
-To earn my role as a Physical Design Engineer with Silicon Jackets, I was required to take an RV32I RISC-V CPU core through the full RTL-to-GDS flow. I wrote the core RTL in SystemVerilog and designed a UVM-style testbench and test plan to verify its functionality. I then synthesized the design, closed timing, and completed place-and-route sign-off. The goal was to build a core that could realistically tape out, so every stage of this project was held to the same standard the team uses for our actual tapeout pipeline. In this project, I didn't just learn how to build a VLSI architecture and run a design flow. I learned how to truly engineer a design, from writing clean, working RTL to optimizing it for power and timing all the way through to layout.
+To earn my role as a Physical Design Engineer with Silicon Jackets, I was required to take an RV32I RISC-V CPU core through the full RTL-to-GDS flow. I wrote the core RTL in SystemVerilog and designed a UVM-style testbench and test plan to verify its functionality. I then synthesized the design, closed timing, and completed place-and-route sign-off. The goal was to build a core that could realistically tape out, so every stage of this project was held to the same standard the team uses for our actual tapeout pipeline. In this project, I didn't just learn how to build a VLSI architecture and run a design flow. I learned how to truly engineer a design, from writing clean, working RTL to optimizing it for power, timing, and area all the way through to layout.
 
 
 ## Technical Details
 
-This core implements an RV32I-style ISA (32-bit registers and datapath, 32 general-purpose registers), with all R-type instructions and a subset of I-type and B-type instructions passing verification so far. The RTL was designed and initially verified against a provided set of 12 functional tests.
+This core implements an RV32I-style ISA, with all R-type instructions and a subset of I-type and B-type instructions passing verification so far. All work was done SSH'd into the Georgia Tech ECE servers, and respective repositories cloned from github. The RTL was designed in SystemVerilog, and initially verified against a provided set of 12 functional tests. The UVM style testbench was designed in Verilog, with errors debugged in Cadence SimVision, compilation and simulation in Cadence Xcelium, and Cadence IMC to diagnose complete code coverage. Lastly, the design was synthesized with Synopsys Design Compiler, then by modifing Tcl scripts interfacing with Cadence Innovus, place and routed until GDS. DRC and LVS were characterized and fixed through Cadence Virtuoso and Innovus.  
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -112,7 +112,33 @@ This core implements an RV32I-style ISA (32-bit registers and datapath, 32 gener
 <details>
 <summary>ALU</summary>
 <div class="code-description">
-  <strong>Approach:</strong> Performs the RV32I integer operations on 32-bit operands: add/subtract, logical AND/OR/XOR, shifts (SLL, SRL, SRA), and set-less-than comparisons (SLT, SLTU).
+  <strong>Approach:</strong> For the RTL, I wanted a clean yet effective approach. To do this I organized certain steps and stages of the datapath flow into seperate files, which would then be interconnected through a head file called cpu_top, which is described below. This sections describes the code for the arithmetic logic unit to conduct functions like ADD, SUB, SRL, SLL. Although there is more functions for the full RISC-V ALU instruction set, the idea was just to create working model with this set of functions. <p>
+
+  This section has 3 inputs: the 2 32 bit operands and 2 bit alu operation (set to 2 bits for the 4 instruction set requirement). The function for assignment uses always_comb begin since the ALU is purely combinational and once any input changes, the deliverance of an output should be asynchronous. 
+
+  </p> 
+
+  add a section here to make code look like code, like i did in steering system firmware:
+
+  module alu(
+    input logic [31:0] operand_a_i,
+    input logic [31:0] operand_b_i,
+    input logic [1:0]  alu_op_i, //2 bits for 4
+    output logic [31:0] alu_result_o
+
+);
+
+    always_comb begin
+        case(alu_op_i)
+            2'b00: alu_result_o = operand_a_i + operand_b_i; //add
+            2'b01: alu_result_o = operand_a_i - operand_b_i; //sub
+            2'b10: alu_result_o = operand_a_i << operand_b_i[4:0]; //shift leftr logical
+            2'b11: alu_result_o = operand_a_i >> operand_b_i[4:0]; //shift right logical
+            default: alu_result_o = 32'd0;
+        endcase
+    end
+
+endmodule
 </div>
 </details>
 
