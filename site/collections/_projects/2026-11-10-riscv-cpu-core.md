@@ -140,7 +140,29 @@ endmodule</code></pre>
 <details>
 <summary>Branch EQ</summary>
 <div class="code-description">
-  <strong>Approach:</strong> Compares the two source register values to resolve branch conditions and decide whether the next PC is the branch target or PC + 4.
+  <strong>Approach:</strong> The Branch EQ instruction is used to check if the data from two registers are equivalent, which then would trigger a jump to the target value specified in assembly. To make this section, I included 3 inputs: both 32 bit data operands and a single bit branch valid input (signal from decode only high if instruction was BEQ). The output is a single signal whether branch to take the branch.
+
+  Like ALU, this uses always_comb since its purely combinational and asynchronous from a clock. 
+
+  module branch_eq(
+    input logic [31:0] rs1_data_i,
+    input logic [31:0] rs2_data_i,
+    input logic branch_vld_i,
+
+
+
+    output logic branch_taken_o
+);
+always_comb begin 
+    case(branch_vld_i)
+    1'b1: branch_taken_o = (rs1_data_i == rs2_data_i) ? 1'b1 : 1'b0;
+    1'b0: branch_taken_o = 1'b0;
+    
+endcase
+end
+
+
+endmodule
 </div>
 </details>
 
@@ -148,7 +170,7 @@ endmodule</code></pre>
 <details>
 <summary>Decode</summary>
 <div class="code-description">
-  <strong>Approach:</strong> Splits each 32-bit instruction into opcode, funct3/funct7, register addresses, and sign-extended immediate, and generates the control signals that steer the datapath for each instruction class.
+  <strong>Approach:</strong> This file describes an actual stage of the RISC-V datapath where the instruction has been fetched and determines what signals to utilize for execute. 
 </div>
 </details>
 
