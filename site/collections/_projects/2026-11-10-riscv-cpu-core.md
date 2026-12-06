@@ -12,7 +12,7 @@ To earn my role as a Physical Design Engineer with Silicon Jackets, I was requir
 
 ## Technical Details
 
-This core implements an RV32I-style ISA, with all R-type instructions and a subset of I-type and B-type instructions passing verification so far. All work was done SSH'd into the Georgia Tech ECE servers, and respective repositories cloned from github. The RTL was designed in SystemVerilog, and initially verified against a provided set of 12 functional tests. The UVM style testbench was designed in Verilog, with errors debugged in Cadence SimVision, compilation and simulation in Cadence Xcelium, and Cadence IMC to diagnose complete code coverage. Lastly, the design was synthesized with Synopsys Design Compiler, then by modifing Tcl scripts interfacing with Cadence Innovus, place and routed until GDS. DRC and LVS were characterized and fixed through Cadence Virtuoso and Innovus.  
+This core implements an RV32I-style ISA, with all R-type instructions and a subset of I-type and B-type instructions passing verification so far. All work was done over SSH on the Georgia Tech ECE servers, with the respective repositories cloned from GitHub. The RTL was designed in SystemVerilog and initially verified against a provided set of 12 functional tests. The UVM-style testbench was designed in Verilog, with compilation and simulation in Cadence Xcelium, debugging in Cadence SimVision, and code coverage analysis in Cadence IMC. Lastly, the design was synthesized with Synopsys Design Compiler, then placed and routed through to GDS in Cadence Innovus by modifying its Tcl scripts. DRC and LVS violations were identified and fixed in Cadence Virtuoso and Innovus.
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -112,34 +112,28 @@ This core implements an RV32I-style ISA, with all R-type instructions and a subs
 <details>
 <summary>ALU</summary>
 <div class="code-description">
-  <strong>Approach:</strong> For the RTL, I wanted a clean yet effective approach. To do this I organized certain steps and stages of the datapath flow into seperate files, which would then be interconnected through a head file called cpu_top, which is described below. This sections describes the code for the arithmetic logic unit to conduct functions like ADD, SUB, SRL, SLL. Although there is more functions for the full RISC-V ALU instruction set, the idea was just to create working model with this set of functions. <p>
-
-  This section has 3 inputs: the 2 32 bit operands and 2 bit alu operation (set to 2 bits for the 4 instruction set requirement). The function for assignment uses always_comb begin since the ALU is purely combinational and once any input changes, the deliverance of an output should be asynchronous. 
-
-  </p> 
-
-  add a section here to make code look like code, like i did in steering system firmware:
-
-  module alu(
+  <strong>Approach:</strong> For the RTL, I wanted a clean yet effective approach. To do this, I organized the steps and stages of the datapath flow into separate files, which are then interconnected through a top-level file called cpu_top, described below. This section covers the arithmetic logic unit (ALU), which performs ADD, SUB, SLL, and SRL. Although the full RISC-V ALU instruction set has more functions, the goal was to create a working model with this set.
+  <br><br>
+  The ALU has 3 inputs: the two 32-bit operands and a 2-bit ALU operation (2 bits to cover the 4 required operations). The logic uses always_comb since the ALU is purely combinational: whenever any input changes, the output updates immediately without waiting on a clock edge.
+</div>
+<pre><code class="language-verilog">module alu(
     input logic [31:0] operand_a_i,
     input logic [31:0] operand_b_i,
     input logic [1:0]  alu_op_i, //2 bits for 4
     output logic [31:0] alu_result_o
-
 );
 
     always_comb begin
         case(alu_op_i)
             2'b00: alu_result_o = operand_a_i + operand_b_i; //add
             2'b01: alu_result_o = operand_a_i - operand_b_i; //sub
-            2'b10: alu_result_o = operand_a_i << operand_b_i[4:0]; //shift leftr logical
-            2'b11: alu_result_o = operand_a_i >> operand_b_i[4:0]; //shift right logical
+            2'b10: alu_result_o = operand_a_i &lt;&lt; operand_b_i[4:0]; //shift left logical
+            2'b11: alu_result_o = operand_a_i &gt;&gt; operand_b_i[4:0]; //shift right logical
             default: alu_result_o = 32'd0;
         endcase
     end
 
-endmodule
-</div>
+endmodule</code></pre>
 </details>
 
 
