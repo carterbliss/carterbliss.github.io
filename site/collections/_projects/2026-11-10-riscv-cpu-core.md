@@ -683,4 +683,17 @@ endmodule</code></pre>
 
 ## Outcome
 
-[Writeup in progress — final RTL coverage (full I-type/B-type instruction set), waveform captures, and post-PnR layout screenshots will be added as the design matures toward a Silicon Jackets tapeout.]
+### RTL
+
+<figure style="margin:16px 0; text-align:center;">
+  <img src="/images/riscv-make-regress.png" alt="make regress output showing 13 of 13 functional tests passing" style="width:100%; max-width:520px; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">All 13 functional regression tests passing with make regress</figcaption>
+</figure>
+
+### UVM Design + Testbench
+
+[Writeup in progress — coverage results and waveform captures will be added.]
+
+### Physical Design
+
+[Writeup in progress — post-PnR layout screenshots and signoff results will be added as the design matures toward a Silicon Jackets tapeout.]
