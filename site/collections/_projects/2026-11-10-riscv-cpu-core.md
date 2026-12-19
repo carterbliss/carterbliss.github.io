@@ -692,8 +692,7 @@ endmodule</code></pre>
 
 ### UVM Design + Testbench
 
-[Writeup in progress — coverage results and waveform captures will be added.]
-
+I writing it rn :/ it long
 ### Physical Design
 
-[Writeup in progress — post-PnR layout screenshots and signoff results will be added as the design matures toward a Silicon Jackets tapeout.]
+Still writing it long
