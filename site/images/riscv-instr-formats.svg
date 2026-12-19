@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 910 232" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+  <rect width="910" height="232" rx="8" fill="#0d1117"/>
+  <style>
+    .bit { fill: #8b949e; font-size: 11px; }
+    .lbl { fill: #e6edf3; font-size: 14px; font-weight: 600; }
+    .f   { fill: #161b22; stroke: #30363d; stroke-width: 1; }
+    .im  { fill: #13263d; stroke: #30363d; stroke-width: 1; }
+    .t   { fill: #c9d1d9; font-size: 13px; text-anchor: middle; dominant-baseline: central; }
+    .ti  { fill: #58a6ff; font-size: 13px; text-anchor: middle; dominant-baseline: central; }
+  </style>
+
+  <!-- bit index header -->
+  <g class="bit">
+    <text x="94" y="22">31</text><text x="261" y="22" text-anchor="end">25</text>
+    <text x="269" y="22">24</text><text x="386" y="22" text-anchor="end">20</text>
+    <text x="394" y="22">19</text><text x="511" y="22" text-anchor="end">15</text>
+    <text x="519" y="22">14</text><text x="586" y="22" text-anchor="end">12</text>
+    <text x="594" y="22">11</text><text x="711" y="22" text-anchor="end">7</text>
+    <text x="719" y="22">6</text><text x="886" y="22" text-anchor="end">0</text>
+  </g>
+
+  <!-- R-type -->
+  <text class="lbl" x="16" y="54" dominant-baseline="central">R-type</text>
+  <rect class="f" x="90"  y="34" width="175" height="40"/><text class="t" x="177.5" y="54">funct7</text>
+  <rect class="f" x="265" y="34" width="125" height="40"/><text class="t" x="327.5" y="54">rs2</text>
+  <rect class="f" x="390" y="34" width="125" height="40"/><text class="t" x="452.5" y="54">rs1</text>
+  <rect class="f" x="515" y="34" width="75"  height="40"/><text class="t" x="552.5" y="54">funct3</text>
+  <rect class="f" x="590" y="34" width="125" height="40"/><text class="t" x="652.5" y="54">rd</text>
+  <rect class="f" x="715" y="34" width="175" height="40"/><text class="t" x="802.5" y="54">opcode</text>
+
+  <!-- I-type -->
+  <text class="lbl" x="16" y="102" dominant-baseline="central">I-type</text>
+  <rect class="im" x="90" y="82" width="300" height="40"/><text class="ti" x="240" y="102">imm[11:0]</text>
+  <rect class="f" x="390" y="82" width="125" height="40"/><text class="t" x="452.5" y="102">rs1</text>
+  <rect class="f" x="515" y="82" width="75"  height="40"/><text class="t" x="552.5" y="102">funct3</text>
+  <rect class="f" x="590" y="82" width="125" height="40"/><text class="t" x="652.5" y="102">rd</text>
+  <rect class="f" x="715" y="82" width="175" height="40"/><text class="t" x="802.5" y="102">opcode</text>
+
+  <!-- S-type -->
+  <text class="lbl" x="16" y="150" dominant-baseline="central">S-type</text>
+  <rect class="im" x="90" y="130" width="175" height="40"/><text class="ti" x="177.5" y="150">imm[11:5]</text>
+  <rect class="f" x="265" y="130" width="125" height="40"/><text class="t" x="327.5" y="150">rs2</text>
+  <rect class="f" x="390" y="130" width="125" height="40"/><text class="t" x="452.5" y="150">rs1</text>
+  <rect class="f" x="515" y="130" width="75"  height="40"/><text class="t" x="552.5" y="150">funct3</text>
+  <rect class="im" x="590" y="130" width="125" height="40"/><text class="ti" x="652.5" y="150">imm[4:0]</text>
+  <rect class="f" x="715" y="130" width="175" height="40"/><text class="t" x="802.5" y="150">opcode</text>
+
+  <!-- B-type -->
+  <text class="lbl" x="16" y="198" dominant-baseline="central">B-type</text>
+  <rect class="im" x="90" y="178" width="175" height="40"/><text class="ti" x="177.5" y="198">imm[12|10:5]</text>
+  <rect class="f" x="265" y="178" width="125" height="40"/><text class="t" x="327.5" y="198">rs2</text>
+  <rect class="f" x="390" y="178" width="125" height="40"/><text class="t" x="452.5" y="198">rs1</text>
+  <rect class="f" x="515" y="178" width="75"  height="40"/><text class="t" x="552.5" y="198">funct3</text>
+  <rect class="im" x="590" y="178" width="125" height="40"/><text class="ti" x="652.5" y="198">imm[4:1|11]</text>
+  <rect class="f" x="715" y="178" width="175" height="40"/><text class="t" x="802.5" y="198">opcode</text>
+</svg>

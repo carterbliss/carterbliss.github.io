@@ -12,7 +12,7 @@ To earn my role as a Physical Design Engineer with Silicon Jackets, I was requir
 
 ## Technical Details
 
-This core implements an RV32I-style ISA, with all R-type instructions and a subset of I-type and B-type instructions passing verification so far. All work was done over SSH on the Georgia Tech ECE servers, with the respective repositories cloned from GitHub. The RTL was designed in SystemVerilog and initially verified against a provided set of 12 functional tests. The UVM-style testbench was designed in Verilog, with compilation and simulation in Cadence Xcelium, debugging in Cadence SimVision, and code coverage analysis in Cadence IMC. Lastly, the design was synthesized with Synopsys Design Compiler, then placed and routed through to GDS in Cadence Innovus by modifying its Tcl scripts. DRC and LVS violations were identified and fixed in Cadence Virtuoso and Innovus.
+This core implements an RV32I-style ISA, with all R-type instructions and a subset of I-type and B-type instructions passing verification so far. All work was done over SSH on the Georgia Tech ECE servers, with the respective repositories cloned from GitHub. The RTL was designed in SystemVerilog and initially verified against a provided set of 12 functional tests. The UVM-style testbench was designed in Verilog, with compilation and simulation in Cadence Xcelium, debugging in Cadence SimVision, and code coverage analysis in Cadence IMC. Lastly, the design was synthesized with Synopsys Design Compiler, then placed and routed through to GDS in Cadence Innovus with EDA interfacing through Tcl. DRC and LVS violations were identified and fixed in Cadence Virtuoso and Innovus.
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -140,38 +140,141 @@ endmodule</code></pre>
 <details>
 <summary>Branch EQ</summary>
 <div class="code-description">
-  <strong>Approach:</strong> The Branch EQ instruction is used to check if the data from two registers are equivalent, which then would trigger a jump to the target value specified in assembly. To make this section, I included 3 inputs: both 32 bit data operands and a single bit branch valid input (signal from decode only high if instruction was BEQ). The output is a single signal whether branch to take the branch.
-
-  Like ALU, this uses always_comb since its purely combinational and asynchronous from a clock. 
-
-  module branch_eq(
-    input logic [31:0] rs1_data_i,
-    input logic [31:0] rs2_data_i,
-    input logic branch_vld_i,
-
-
-
-    output logic branch_taken_o
-);
-always_comb begin 
-    case(branch_vld_i)
-    1'b1: branch_taken_o = (rs1_data_i == rs2_data_i) ? 1'b1 : 1'b0;
-    1'b0: branch_taken_o = 1'b0;
-    
-endcase
-end
-
-
-endmodule
+  <strong>Approach:</strong> The branch-if-equal (BEQ) instruction checks whether the values in two source registers are equal and, if they are, jumps to the branch target encoded in the instruction's immediate. This module has 3 inputs: the two 32-bit register values and a single-bit branch valid signal, which decode drives high only when the current instruction is a BEQ. Its single output, branch_taken, tells the core whether to take the branch. The actual PC redirect happens in cpu_top during the execute stage.
+  <br><br>
+  Like the ALU, this module uses always_comb since it is purely combinational and independent of the clock.
 </div>
+<pre><code class="language-verilog">module branch_eq(
+    input  logic [31:0] rs1_data_i,
+    input  logic [31:0] rs2_data_i,
+    input  logic        branch_vld_i,
+    output logic        branch_taken_o
+);
+
+    always_comb begin
+        case(branch_vld_i)
+            1'b1: branch_taken_o = (rs1_data_i == rs2_data_i) ? 1'b1 : 1'b0;
+            1'b0: branch_taken_o = 1'b0;
+        endcase
+    end
+
+endmodule</code></pre>
 </details>
 
 
 <details>
 <summary>Decode</summary>
 <div class="code-description">
-  <strong>Approach:</strong> This file describes an actual stage of the RISC-V datapath where the instruction has been fetched and determines what signals to utilize for execute. 
+  <strong>Approach:</strong> Decode is the datapath stage where the processor takes the 32-bit instruction it just fetched and works out what it means: which registers to read and write, which immediate to use, and which control signals to drive for the execute stage. The module has clock, reset, and enable ports for interface consistency, but they are unused because all stage timing is handled in cpu_top. Its only real input is the 32-bit instruction. Its outputs are the two 5-bit source register addresses, the 5-bit destination register address, the immediate sign-extended to 32 bits (so it can feed the ALU directly as operand B), the 2-bit ALU operation, and a set of control signals that open or close paths through the datapath.
+  <br><br>
+  The module is entirely combinational. I first slice the instruction into the fields of the RISC-V instruction formats shown below, then build the I-, S-, and B-type immediates. An always_comb block sets every control signal to a safe default and then switches on the opcode (and on funct3/funct7 for R-type) to enable only the signals that the instruction needs in execute.
+  <br><br>
+  <img src="/images/riscv-instr-formats.svg" alt="RISC-V R, I, S, and B instruction formats with bit fields" style="width:100%;max-width:910px;display:block;margin:6px 0 0;">
 </div>
+<pre><code class="language-verilog">module decode(
+    input  logic        clk_i,
+    input  logic        rst_i,
+    input  logic        en_i,
+    input  logic [31:0] instr_i,
+
+    output logic [4:0]  rs1_addr_o,
+    output logic [4:0]  rs2_addr_o,
+    output logic [4:0]  rd_addr_o,
+    output logic [31:0] imm_o,
+    output logic [1:0]  alu_op_o,     // 2 bits for 4 ALU ops
+
+    output logic        rd_write_en_o,
+    output logic        mem_en_o,
+    output logic        mem_write_en_o,
+    output logic        branch_vld_o,
+    output logic        halt_o,
+    output logic        imm_format_o
+);
+
+    logic [6:0] opcode;
+    logic [2:0] funct3;
+    logic [6:0] funct7;
+
+    assign opcode = instr_i[6:0];
+    assign funct3 = instr_i[14:12];
+    assign funct7 = instr_i[31:25];
+
+    assign rs1_addr_o = instr_i[19:15];
+    assign rs2_addr_o = instr_i[24:20];
+    assign rd_addr_o  = instr_i[11:7];
+
+    // S-type immediate is split across two fields
+    logic [6:0] imm_1_s;
+    logic [4:0] imm_2_s;
+    assign imm_1_s = instr_i[31:25];
+    assign imm_2_s = instr_i[11:7];
+
+    // immediates sign-extended to 32 bits so they can feed ALU operand B
+    logic [31:0] imm_i;
+    assign imm_i = {{20{instr_i[31]}}, instr_i[31:20]};
+
+    logic [31:0] imm_s;
+    assign imm_s = {{20{imm_1_s[6]}}, imm_1_s, imm_2_s};
+
+    logic [31:0] imm_b;
+    assign imm_b = {{19{instr_i[31]}}, instr_i[31], instr_i[7], instr_i[30:25], instr_i[11:8], 1'b0};
+
+    always_comb begin
+        imm_o          = 32'd0;
+        alu_op_o       = 2'd0;
+        rd_write_en_o  = 1'b0;
+        mem_en_o       = 1'b0;
+        mem_write_en_o = 1'b0;
+        branch_vld_o   = 1'b0;
+        halt_o         = 1'b0;
+        imm_format_o   = 1'b0;
+
+        case (opcode)
+            7'b0110011: begin // R-type
+                rd_write_en_o = 1'b1;
+                case (funct3)
+                    3'b000: begin
+                        if (funct7 == 7'b0000000)
+                            alu_op_o = 2'd0; // add
+                        else if (funct7 == 7'b0100000)
+                            alu_op_o = 2'd1; // sub
+                    end
+                    3'b001: alu_op_o = 2'd2; // sll
+                    3'b101: alu_op_o = 2'd3; // srl
+                    default: ;
+                endcase
+            end
+            7'b0010011: begin // addi
+                imm_o         = imm_i;
+                rd_write_en_o = 1'b1;
+                imm_format_o  = 1'b1;
+            end
+            7'b0000011: begin // lw
+                imm_o         = imm_i;
+                rd_write_en_o = 1'b1;
+                mem_en_o      = 1'b1;
+                imm_format_o  = 1'b1;
+            end
+            7'b0100011: begin // sw
+                imm_o          = imm_s;
+                mem_en_o       = 1'b1;
+                mem_write_en_o = 1'b1;
+                imm_format_o   = 1'b1;
+            end
+            7'b1100011: begin // beq
+                imm_o        = imm_b;
+                branch_vld_o = 1'b1;
+                imm_format_o = 1'b0;
+            end
+            7'b1110011: begin // ebreak
+                halt_o       = 1'b1;
+                imm_format_o = 1'b0;
+            end
+            default: ;
+        endcase
+    end
+
+endmodule</code></pre>
 </details>
 
 
