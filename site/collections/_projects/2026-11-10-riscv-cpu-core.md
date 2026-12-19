@@ -3,6 +3,7 @@ date: 2026-11-10
 title: RV32I RISC-V CPU Core
 subtitle: Silicon Jackets – RTL Design & Physical Design
 image: '/images/riscv-virtuoso-layout.png'
+featured: 1
 ---
 
 ## Overview
@@ -140,9 +141,9 @@ endmodule</code></pre>
 <details>
 <summary>Branch EQ</summary>
 <div class="code-description">
-  <strong>Approach:</strong> The branch-if-equal (BEQ) instruction checks whether the values in two source registers are equal and, if they are, jumps to the branch target encoded in the instruction's immediate. This module has 3 inputs: the two 32-bit register values and a single-bit branch valid signal, which decode drives high only when the current instruction is a BEQ. Its single output, branch_taken, tells the core whether to take the branch. The actual PC redirect happens in cpu_top during the execute stage.
+  <strong>Approach:</strong> The Branch EQ instruction is used to check if the data from two registers are equivalent, which then would trigger a jump to the target value specified in the operand. To make this section, I included 3 inputs: both 32 bit data operands and a single bit branch valid input (signal from decode only high if instruction was BEQ). The output is a single signal whether to take the branch. The actual branching would be done in cpu_top in the execute stage. 
   <br><br>
-  Like the ALU, this module uses always_comb since it is purely combinational and independent of the clock.
+  Like ALU, this uses always_comb since it's purely combinational and asynchronous from a clock. 
 </div>
 <pre><code class="language-verilog">module branch_eq(
     input  logic [31:0] rs1_data_i,
@@ -165,9 +166,9 @@ endmodule</code></pre>
 <details>
 <summary>Decode</summary>
 <div class="code-description">
-  <strong>Approach:</strong> Decode is the datapath stage where the processor takes the 32-bit instruction it just fetched and works out what it means: which registers to read and write, which immediate to use, and which control signals to drive for the execute stage. The module has clock, reset, and enable ports for interface consistency, but they are unused because all stage timing is handled in cpu_top. Its only real input is the 32-bit instruction. Its outputs are the two 5-bit source register addresses, the 5-bit destination register address, the immediate sign-extended to 32 bits (so it can feed the ALU directly as operand B), the 2-bit ALU operation, and a set of control signals that open or close paths through the datapath.
+  <strong>Approach:</strong> The decode stage of the datapath is essentially once the processor has received its 32 bit instruction, it deciphers which signals to switch high/low and which functionality will be used in the execute stage. To achieve this I inputted clock, reset, enable (which were all actually unused since timing is settled in cpu_top). For logic, I inputted the 32 bit instruction and outputted both 5 bit source registers, the destination register, the immediate (expanded to 32 bits), the 2 bit alu operation, and a variety of signals opening/closing certain datapaths.
   <br><br>
-  The module is entirely combinational. I first slice the instruction into the fields of the RISC-V instruction formats shown below, then build the I-, S-, and B-type immediates. An always_comb block sets every control signal to a safe default and then switches on the opcode (and on funct3/funct7 for R-type) to enable only the signals that the instruction needs in execute.
+  All the work done in this module is combinational as the timing of the stage is settled in cpu_top. Then I simply broke the instruction vector into the risc-v instruction set formats (attached below). The instruction set was broken into R, I, S, and B format signals. Then through using always_comb, all logic was asynchronous of any clock, and essentially decoded the signal vectors into its functional operation, which then enabled signals along the datapath for usage in the execute stage.
   <br><br>
   <img src="/images/riscv-instr-formats.svg" alt="RISC-V R, I, S, and B instruction formats with bit fields" style="width:100%;max-width:910px;display:block;margin:6px 0 0;">
 </div>
@@ -181,7 +182,7 @@ endmodule</code></pre>
     output logic [4:0]  rs2_addr_o,
     output logic [4:0]  rd_addr_o,
     output logic [31:0] imm_o,
-    output logic [1:0]  alu_op_o,     // 2 bits for 4 ALU ops
+    output logic [1:0]  alu_op_o,    //Made this 2 bits bc 4 possible ALU options
 
     output logic        rd_write_en_o,
     output logic        mem_en_o,
@@ -203,13 +204,12 @@ endmodule</code></pre>
     assign rs2_addr_o = instr_i[24:20];
     assign rd_addr_o  = instr_i[11:7];
 
-    // S-type immediate is split across two fields
     logic [6:0] imm_1_s;
     logic [4:0] imm_2_s;
     assign imm_1_s = instr_i[31:25];
     assign imm_2_s = instr_i[11:7];
 
-    // immediates sign-extended to 32 bits so they can feed ALU operand B
+    //imm needs to be 32 bits i think bc might be operand b for alu
     logic [31:0] imm_i;
     assign imm_i = {{20{instr_i[31]}}, instr_i[31:20]};
 
@@ -230,7 +230,7 @@ endmodule</code></pre>
         imm_format_o   = 1'b0;
 
         case (opcode)
-            7'b0110011: begin // R-type
+            7'b0110011: begin // R format
                 rd_write_en_o = 1'b1;
                 case (funct3)
                     3'b000: begin
@@ -244,7 +244,7 @@ endmodule</code></pre>
                     default: ;
                 endcase
             end
-            7'b0010011: begin // addi
+            7'b0010011: begin // I format addi
                 imm_o         = imm_i;
                 rd_write_en_o = 1'b1;
                 imm_format_o  = 1'b1;

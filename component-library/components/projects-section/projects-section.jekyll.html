@@ -15,10 +15,10 @@
 
           {% if include.show_projects %}
           <div class="row">
-            {% for project in site.projects %}
-              {% if forloop.index <= 3 %}
-                {% bookshop project-card project=project %}
-              {% endif %}
+            {% comment %}Home page shows up to 3 projects, ordered by their `featured` number (1 = first); unfeatured projects fill any empty slots.{% endcomment %}
+            {% assign home_projects = site.projects | sort: "featured", "last" %}
+            {% for project in home_projects limit: 3 %}
+              {% bookshop project-card project=project %}
             {% endfor %}
           </div>
           {% endif %}
