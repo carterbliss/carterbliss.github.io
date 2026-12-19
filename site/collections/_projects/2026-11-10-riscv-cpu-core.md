@@ -384,8 +384,60 @@ endmodule</code></pre>
 <details>
 <summary>Register File</summary>
 <div class="code-description">
-  <strong>Approach:</strong> 32 × 32-bit general-purpose registers with two read ports and one write port; register x0 is hardwired to zero.
+  <strong>Approach:</strong> This CPU uses 32x32 bit working registers, and this register file allows the cpu to manage the data upon that vector array of registers. This module, like fetch, was provided, so for this description I'm going to focus more on functionality towards the end goal.
+  <br><br>
+  First, this submodule works by actively providing rs1 and rs2 data asynchronously by constantly updating the data with an always_comb function. If the register address is all 0s, this means it's register x0, which always stays at a 32 bit vector of 0s.
+  <br><br>
+  Next, the generate header essentially means we are generating a variable to write as parameters in a for loop, which in this case cycles through registers 1-31 and assigns each register's value to the register values output (x0 is set to 0 separately).
+  <br><br>
+  Lastly, we have a section that samples on the clock edge of the processor, which checks for a reset (reset all working registers to 0), or writing new data to the destination register when the rd write enable is high (like an R-type, addi, or lw), as long as it isn't x0.
 </div>
+<pre><code class="language-verilog">// 32 x 32-bit RISC-V integer register file.
+// Register x0 always reads as zero and ignores writes.
+module reg_file (
+    input  logic        clk_i,
+    input  logic        rst_i,
+
+    input  logic [4:0]  rs1_addr_i, //Register Source 1 Address Input
+    input  logic [4:0]  rs2_addr_i,
+    output logic [31:0] rs1_data_o,
+    output logic [31:0] rs2_data_o, //Register Source 2 Data Output
+
+    input  logic        rd_write_en_i, //Register Destination Write Enable Input
+    input  logic [4:0]  rd_addr_i,
+    input  logic [31:0] rd_data_i,
+
+    // Read-only architectural state exposed to the debug crossbar.
+    output logic [31:0] reg_values_o [0:31] //Register Values Output
+);
+
+    logic [31:0] registers [0:31];
+    integer i; //used for the reset loop below
+
+    always_comb begin
+        rs1_data_o = (rs1_addr_i == 5'd0) ? 32'd0 : registers[rs1_addr_i];
+        rs2_data_o = (rs2_addr_i == 5'd0) ? 32'd0 : registers[rs2_addr_i];
+    end
+
+    assign reg_values_o[0] = 32'd0;
+    generate
+        for (genvar register_index = 1;
+             register_index &lt; 32;
+             register_index++) begin : gen_debug_register_values
+            assign reg_values_o[register_index] = registers[register_index];
+        end
+    endgenerate
+
+    always_ff @(posedge clk_i) begin
+        if (rst_i) begin
+            for (i = 0; i &lt; 32; i = i + 1)
+                registers[i] &lt;= 32'd0;
+        end else if (rd_write_en_i &amp;&amp; (rd_addr_i != 5'd0)) begin
+            registers[rd_addr_i] &lt;= rd_data_i;
+        end
+    end
+
+endmodule</code></pre>
 </details>
 
 
