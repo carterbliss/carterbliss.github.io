@@ -349,8 +349,35 @@ endmodule</code></pre>
 <details>
 <summary>Memory</summary>
 <div class="code-description">
-  <strong>Approach:</strong> Instruction and data memory interfaces for fetching instructions and servicing load/store accesses.
+  <strong>Approach:</strong> In this memory module, it just enables the data memory enable pins if cpu_top assigns those memory signals active. The actual memory controller was not a design focus for this project, therefore it was provided.
 </div>
+<pre><code class="language-verilog">//this will link to the memory commands: sw and lw
+module memory(
+    input  logic        clk_i,
+    input  logic        rst_i,
+    input  logic        en_i,
+
+    input  logic        mem_en_i,
+    input  logic        mem_write_en_i,
+    input  logic [31:0] alu_result_i,
+    input  logic [31:0] rs2_data_i,
+    input  logic [31:0] dsram_rdata_i,
+
+    output logic [31:0] mem_data_o,
+
+    output logic        dsram_en_o,
+    output logic        dsram_write_en_o,
+    output logic [9:0]  dsram_addr_o,
+    output logic [31:0] dsram_wdata_o
+);
+
+    assign dsram_addr_o     = alu_result_i[11:02]; //address is 10 bits, shifted right two bc memory is word addressed, debugged with sim
+    assign dsram_en_o       = mem_en_i;
+    assign dsram_write_en_o = mem_write_en_i;
+    assign dsram_wdata_o    = rs2_data_i;
+    assign mem_data_o       = dsram_rdata_i;
+
+endmodule</code></pre>
 </details>
 
 
