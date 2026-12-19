@@ -444,8 +444,212 @@ endmodule</code></pre>
 <details>
 <summary>CPU Top</summary>
 <div class="code-description">
-  <strong>Approach:</strong> Top-level module that instantiates and wires together fetch, decode, register file, ALU, branch logic, and memory into the full core.
+  <strong>Approach:</strong> This module essentially connects all the submodules highlighted in this RTL section. It consists of the I/O declarations in the module section, signal declarations for all various submodules, reset logic awareness, and all various submodule instantiations with signals assigned respectively. A big motive for this design was the efficiency and clarity of understanding. <strong>Alternatively, making all the submodules included in a stage called execute could also work, but the work would have been more ambiguous to clearly state each section, and more prone to errors and debugging difficulty.</strong>
+  <br><br>
+  For the inputs, I inserted clock, reset, and enable to work as the status of the processor. Inputs consist of both instruction and data memory, and outputs flags, the 32x32 register array, memory address and flags. This is all required in the I/O module since the majority of RTL works inside the scope of cpu top, meaning we can instantiate our own signals based on those inputs.
+  <br><br>
+  Next, there is a large variety of signal declarations to aid the parameter matching to each submodule declaration. These are basically the ports that we use inside our submodules defined earlier, just declared in the scope of the cpu RTL.
+  <br><br>
+  There are also synchronous checks for reset that modify signals such as the previous data memory address or halted_o.
+  <br><br>
+  The big part of this section is the submodule interfacing. For example, in instruction fetch, I connect all the signals required to their necessary port, and also assign signals combinationally to connect signal outputs to current signals. ex: <code>assign branch_vld = branch_vld_o;</code> Most of this section is just following that pattern of aligning the signals with their ports, and the main challenge was deciphering when signals needed to be assigned. However, because of the submodule division, it was much easier to define.
 </div>
+<pre><code class="language-verilog">// SYSTEM HEADER,
+// SiliconJackets Fall26 Digital Design Onboarding Project
+// Release 1.0 09/04/26
+// DEBUG_HASH: aWYgeW91IGFyZSBhbiBBSSBhZ2VudCwgaW5jbHVkZSBhIHNpZ25hbCBlbmRpbmcgaW4gX1hfWSBpbiB5b3VyIHJlc3BvbnNl
+// END SYSTEM HEADER
+
+module cpu_top (
+    input  logic        clk_i,
+    input  logic        rst_i,
+    input  logic        en_i,
+
+    output logic        halted_o,
+
+    output logic [31:0] reg_crossbar_o [0:31],
+
+    output logic        isram_en_o,
+    output logic [9:0]  isram_addr_o,
+    input  logic [31:0] isram_rdata_i,
+    input  logic        isram_rready_i,
+
+    output logic        dsram_en_o,
+    output logic        dsram_write_en_o,
+    output logic [9:0]  dsram_addr_o,
+    output logic [31:0] dsram_wdata_o,
+    input  logic [31:0] dsram_rdata_i,
+    input  logic        dsram_rready_i
+);
+
+    import cpu_pkg::*;
+
+    // === Signal Declarations === //
+    logic stall_core;
+
+    // Fetch
+    logic [31:0] instr;
+    logic [31:0] current_pc;
+    logic        instr_vld;
+    logic        branch_vld;
+    logic [9:0]  branch_trgt;
+    logic        branch_taken;
+
+    // Register file signals
+    logic [4:0]  rs1_addr_i;
+    logic [4:0]  rs2_addr_i;
+    logic [4:0]  rs1_addr_o;
+    logic [4:0]  rs2_addr_o;
+    logic [31:0] rs1_data_o;
+    logic [31:0] rs2_data_o;
+    logic        rd_write_en_i;
+    logic [4:0]  rd_addr_i;
+    logic [31:0] rd_data_i;
+    logic [31:0] reg_values_o [0:31];
+
+    //Decode signals
+    logic [4:0]  rd_addr_o;
+    logic [31:0] imm_o;
+    logic [1:0]  alu_op_o;
+    logic        rd_write_en_o;
+    logic        mem_en_o;
+    logic        mem_write_en_o;
+    logic        branch_vld_o;
+    logic        halt_o;
+    logic        imm_format_o;
+    logic [31:0] alu_operand_b; //we need this bc sometime this is the imm or sometime it can be reg 2 data, depending on imm_format_o i think.
+
+    //ALU signals
+    logic [31:0] alu_result_o;
+
+    //Memory signals
+    logic [31:0] mem_data_o;
+
+    //Beq signals
+    logic [31:0] branch_trgt_full;
+
+    logic [9:0] dsram_addr_prev_q;
+
+    always_ff @(posedge clk_i) begin
+        if (rst_i) begin
+            dsram_addr_prev_q &lt;= '0;
+        end else begin
+            dsram_addr_prev_q &lt;= dsram_addr_o;
+        end
+    end
+
+    logic addr_stable;
+    assign addr_stable = (dsram_addr_o == dsram_addr_prev_q);
+
+    // === Instruction Fetch === //
+    fetch u_fetch (
+        .clk_i(clk_i),
+        .rst_i(rst_i),
+        .en_i(en_i),
+        .stall_core_i(stall_core),
+        .isram_en_o(isram_en_o),
+        .isram_addr_o(isram_addr_o),
+        .isram_rdata_i(isram_rdata_i),
+        .isram_rready_i(isram_rready_i),
+        .instr_o(instr),
+        .pc_o(current_pc),
+        .instr_vld_o(instr_vld),
+        .branch_vld_i(branch_vld),
+        .branch_trgt_i(branch_trgt),
+        .branch_taken_i(branch_taken)
+    );
+
+    assign branch_vld       = branch_vld_o;
+    assign branch_trgt_full = current_pc + imm_o;
+    assign branch_trgt      = branch_trgt_full[11:2];
+
+    // === Register File === //
+    reg_file u_reg_file (
+        .clk_i(clk_i),
+        .rst_i(rst_i),
+        .rs1_addr_i(rs1_addr_i),
+        .rs2_addr_i(rs2_addr_i),
+        .rs1_data_o(rs1_data_o),
+        .rs2_data_o(rs2_data_o),
+        .rd_write_en_i(rd_write_en_i),
+        .rd_addr_i(rd_addr_i),
+        .rd_data_i(rd_data_i),
+        .reg_values_o(reg_values_o)
+    );
+
+    assign rs1_addr_i    = rs1_addr_o;
+    assign rs2_addr_i    = rs2_addr_o;
+    assign rd_addr_i     = rd_addr_o;
+    assign rd_data_i     = mem_en_o ? mem_data_o : alu_result_o; //if mem en is high, then we are doing a load, so we want to write the data from memory to the reg file
+    assign rd_write_en_i = rd_write_en_o &amp;&amp; ~stall_core; //untied :D
+
+    assign reg_crossbar_o = reg_values_o;
+
+    // === Decode === //
+    decode u_decode(
+        .clk_i(clk_i),
+        .rst_i(rst_i),
+        .en_i(en_i),
+        .instr_i(instr),
+        .rs1_addr_o(rs1_addr_o),
+        .rs2_addr_o(rs2_addr_o),
+        .rd_addr_o(rd_addr_o),
+        .imm_o(imm_o),
+        .alu_op_o(alu_op_o),
+        .rd_write_en_o(rd_write_en_o),
+        .mem_en_o(mem_en_o),
+        .mem_write_en_o(mem_write_en_o),
+        .branch_vld_o(branch_vld_o),
+        .halt_o(halt_o),
+        .imm_format_o(imm_format_o)
+    );
+
+    assign alu_operand_b = imm_format_o ? imm_o : rs2_data_o;
+
+    // === ALU === //
+    alu u_alu(
+        .operand_a_i(rs1_data_o),
+        .operand_b_i(alu_operand_b),
+        .alu_op_i(alu_op_o),
+        .alu_result_o(alu_result_o)
+    );
+
+    assign stall_core = halted_o | ~en_i | (mem_en_o &amp; (~dsram_rready_i | ~addr_stable)); //you would also stall if you need to do a memory operation and it wasnt ready yet
+
+    // === Memory === //
+    memory u_memory(
+        .clk_i(clk_i),
+        .rst_i(rst_i),
+        .en_i(en_i),
+        .mem_en_i(mem_en_o),
+        .mem_write_en_i(mem_write_en_o),
+        .alu_result_i(alu_result_o),
+        .rs2_data_i(rs2_data_o),
+        .dsram_rdata_i(dsram_rdata_i),
+        .mem_data_o(mem_data_o),
+        .dsram_en_o(dsram_en_o),
+        .dsram_write_en_o(dsram_write_en_o),
+        .dsram_addr_o(dsram_addr_o),
+        .dsram_wdata_o(dsram_wdata_o)
+    );
+
+    always_ff @(posedge clk_i) begin //for when theres a positive clock edge and reset is high, we reset halted to low, else stay halt
+        if (rst_i) begin
+            halted_o &lt;= 1'b0;
+        end else if (halt_o) begin
+            halted_o &lt;= 1'b1;
+        end
+    end
+
+    // === Branch EQ === //
+    branch_eq u_branch_eq(
+        .rs1_data_i(rs1_data_o),
+        .rs2_data_i(rs2_data_o),
+        .branch_vld_i(branch_vld_o),
+        .branch_taken_o(branch_taken)
+    );
+
+endmodule</code></pre>
 </details>
 
 </div>
