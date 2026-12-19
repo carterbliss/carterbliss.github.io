@@ -281,8 +281,68 @@ endmodule</code></pre>
 <details>
 <summary>Fetch</summary>
 <div class="code-description">
-  <strong>Approach:</strong> Holds the program counter, reads the current instruction from instruction memory, and selects the next PC (sequential or branch target).
+  <strong>Approach:</strong> The fetch stage is essentially where the processor reads from the instruction memory (ISRAM), which basically stores all the compiled machine code for the operations of the processor. The code for this module was provided to the designers so I'm going to abstract away from the design details and focus more on key functionality.
+  <br><br>
+  Essentially, the module samples clock, and through using always_ff @(posedge clk_i), it essentially now works as a synchronous flip flop sampled with clk_i. In the synchronous block, if there's a reset, it sets the program counter to 0, else if there's no stall core flag and enable is high, it swaps to the next program counter and progresses through the rest of the program.
+  <br><br>
+  In the combinational block which functions asynchronously, it handles logic for the stall core flag (keeping it at the same pc), branch jumping (sets to branch target input which is determined from cpu_top), or basic incrementing (add 4). Lastly it assigns the instruction ram address for the next pc.
 </div>
+<pre><code class="language-verilog">module fetch (
+    input  logic        clk_i,
+    input  logic        rst_i,
+    input  logic        en_i,
+
+    input  logic        stall_core_i,
+
+    // === Instruction RAM Interface === //
+    output logic        isram_en_o,
+    output logic [9:0]  isram_addr_o,
+    input  logic [31:0] isram_rdata_i,
+    input  logic        isram_rready_i,
+
+    // === Fetched Instruction === //
+    output logic [31:0] instr_o,
+    output logic [31:0] pc_o, //current instruction
+    output logic        instr_vld_o,
+
+    input  logic        branch_vld_i,
+    input  logic [9:0]  branch_trgt_i,
+    input  logic        branch_taken_i
+);
+
+    logic [31:0] next_pc; //instruction to be run at the next cycle
+
+    always_ff @(posedge clk_i) begin
+        if(rst_i) begin
+            pc_o &lt;= '0;
+        end else if(en_i &amp; !stall_core_i) begin
+            pc_o &lt;= next_pc;
+        end
+    end
+
+    always_comb begin
+        next_pc      = '0;
+        isram_en_o   = '0;
+        isram_addr_o = '0;
+        instr_o      = '0;
+        instr_vld_o  = '0;
+        if(en_i) begin
+            if (stall_core_i) begin
+                next_pc = pc_o; //when we stall we stay at the same instruction at the next cycle
+            end else if (branch_vld_i &amp;&amp; branch_taken_i) begin
+                next_pc = {20'b0, branch_trgt_i, 2'b00};
+            end else begin
+                next_pc = pc_o + 4;
+            end
+
+            isram_en_o   = 1'b1;
+            isram_addr_o = next_pc[11:2];
+            instr_o      = isram_rdata_i;
+            instr_vld_o  = isram_rready_i;
+        end
+    end
+
+endmodule</code></pre>
 </details>
 
 
