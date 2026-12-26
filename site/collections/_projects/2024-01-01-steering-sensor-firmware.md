@@ -282,12 +282,12 @@ bool SteeringSystem::_evaluate_steering_oor_digital(const uint32_t steering_digi
 </div>
 <div style="display:flex; gap:14px; margin:16px 0; flex-wrap:wrap;">
   <figure style="flex:1; min-width:260px; margin:0; text-align:center;">
-    <img src="/images/steering-velocity-raw.png" alt="Steering velocity raw — finite diff, heavy noise" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-    <figcaption style="font-size:13px; color:#8b949e; margin-top:6px;">Raw velocity via finite difference — ±1000+ deg/s noise at full rate</figcaption>
+    <img src="/images/steering-velocity-raw.png" alt="Steering velocity raw (finite diff, heavy noise)" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:6px;">Raw velocity via finite difference, ±1000+ deg/s noise at full rate</figcaption>
   </figure>
   <figure style="flex:1; min-width:260px; margin:0; text-align:center;">
-    <img src="/images/steering-velocity-filtered.png" alt="Steering velocity after Butterworth filter — smooth" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-    <figcaption style="font-size:13px; color:#8b949e; margin-top:6px;">Velocity from Butterworth-filtered angle — smooth and usable at 500 Hz</figcaption>
+    <img src="/images/steering-velocity-filtered.png" alt="Steering velocity after Butterworth filter (smooth)" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:6px;">Velocity from Butterworth-filtered angle, smooth and usable at 500 Hz</figcaption>
   </figure>
 </div>
 <pre><code class="language-cpp">bool SteeringSystem::_evaluate_steering_dtheta_exceeded(float steering_velocity_deg_s) {
@@ -1226,7 +1226,7 @@ void VCFInterface::enqueue_vehicle_state_message(VehicleState_e vehicle_state, D
 <div class="code-description">
   <strong>Approach:</strong> Unlike CAN, which sends each message type separately on its own ID, Ethernet bundles all system data into one large Protobuf message and transmits it in a single packet. On VCF, make_vcf_data_msg pulls every field from the steering system data struct and packs them into a hytech_msgs_VCFData_s message, which is then sent over UDP to drivebrain. VCF also receives a VCR data message over Ethernet to get shared state like buzzer status. The message schema itself lives in the HT-Proto repository and is defined in .proto files, which are compiled into C structs used on both ends.
 </div>
-<pre><code class="language-cpp">// VCF Ethernet Interface — packing steering data into outbound Ethernet message
+<pre><code class="language-cpp">// VCF Ethernet Interface: packing steering data into outbound Ethernet message
 hytech_msgs_VCFData_s VCFEthernetInterface::make_vcf_data_msg(ADCInterface &ADCInterfaceInstance, DashboardInterface &dashInstance, PedalsSystem &pedalsInstance, SteeringSystem &steeringInstance)
 {
     out.steering_system_data.analog_raw = steeringInstance.get_steering_system_data().analog_raw;
@@ -1251,7 +1251,7 @@ void VCFEthernetInterface::receive_pb_msg_vcr(const hytech_msgs_VCRData_s &msg_i
 }
 
 // ── HT-Proto Repository ─────────────────────────────────────────────────────
-// Protobuf schema — compiled into C structs used on VCF and drivebrain
+// Protobuf schema, compiled into C structs used on VCF and drivebrain
 
 syntax = "proto3";
 package hytech_msgs;

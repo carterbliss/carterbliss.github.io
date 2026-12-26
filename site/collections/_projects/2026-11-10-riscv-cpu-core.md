@@ -1,7 +1,7 @@
 ---
 date: 2026-11-10
 title: RV32I RISC-V CPU Core
-subtitle: Silicon Jackets – RTL Design & Physical Design
+subtitle: Silicon Jackets – End-to-End RTL-to-GDS Design
 image: '/images/riscv-virtuoso-layout.png'
 featured: 1
 ---
