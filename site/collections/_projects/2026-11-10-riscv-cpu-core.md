@@ -110,10 +110,14 @@ This core implements an RV32I-style ISA, with a subset of RV32I passing all 13 f
 <summary>RTL Design</summary>
 <div class="accordion-group-body">
 
+<div class="code-description">
+  <strong>Approach:</strong> For the RTL, I wanted a clean yet effective approach. To do this, I organized the steps and stages of the datapath flow into separate files, which are then interconnected through a top-level file called cpu_top, described below.
+</div>
+
 <details>
 <summary>ALU</summary>
 <div class="code-description">
-  <strong>Approach:</strong> For the RTL, I wanted a clean yet effective approach. To do this, I organized the steps and stages of the datapath flow into separate files, which are then interconnected through a top-level file called cpu_top, described below. This section covers the arithmetic logic unit (ALU), which performs ADD, SUB, SLL, and SRL. Although the full RISC-V ALU instruction set has more functions, the goal was to create a working model with this set.
+  <strong>Approach:</strong> This section covers the arithmetic logic unit (ALU), which performs ADD, SUB, SLL, and SRL. Although the full RISC-V ALU instruction set has more functions, the goal was to create a working model with this set.
   <br><br>
   The ALU has 3 inputs: the two 32-bit operands and a 2-bit ALU operation (2 bits to cover the 4 required operations). The logic uses always_comb since the ALU is purely combinational: whenever any input changes, the output updates immediately without waiting on a clock edge.
 </div>
@@ -656,6 +660,8 @@ endmodule</code></pre>
 
 <div class="code-description">
   <strong>Approach:</strong> Rather than hand-checking waveforms instruction by instruction, I built a UVM-style testbench with 30+ constrained-random, directed-functional, and assertion-based tests, run in Cadence Xcelium and debugged in SimVision. Constrained-random tests exercised the datapath with randomized instruction sequences and operands to surface edge cases a hand-written test plan would miss, directed-functional tests targeted specific instruction behaviors, and assertions caught protocol and control-logic violations as soon as they occurred rather than only showing up as a wrong final result. The core currently passes all 13 functional tests, covering R-type (add, sub, sll, srl), I-type (addi, lw, ebreak), S-type (sw), and B-type (beq) instructions, with remaining RV32I instruction coverage in progress.
+  <br><br>
+  <img src="/images/riscv-uvm-tb-structure.png" alt="UVM-style testbench structure: sequencer, driver, monitor, scoreboard, and DUT connected through cpu_if inside cpu_tb_top" style="width:100%; display:block; margin:6px 0 0; border-radius:6px; border:1px solid #30363d;">
 </div>
 
 <details>
