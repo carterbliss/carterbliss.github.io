@@ -1,7 +1,7 @@
 ---
 date: 2026-11-10
 title: RV32I RISC-V CPU Core
-subtitle: Silicon Jackets – End-to-End RTL-to-GDS Design
+subtitle: Silicon Jackets – RTL-to-GDS Design
 image: '/images/riscv-virtuoso-layout.png'
 featured: 1
 ---
@@ -657,6 +657,102 @@ endmodule</code></pre>
 <div class="code-description">
   <strong>Approach:</strong> Rather than hand-checking waveforms instruction by instruction, I built a UVM-style testbench with 30+ constrained-random, directed-functional, and assertion-based tests, run in Cadence Xcelium and debugged in SimVision. Constrained-random tests exercised the datapath with randomized instruction sequences and operands to surface edge cases a hand-written test plan would miss, directed-functional tests targeted specific instruction behaviors, and assertions caught protocol and control-logic violations as soon as they occurred rather than only showing up as a wrong final result. The core currently passes all 13 functional tests, covering R-type (add, sub, sll, srl), I-type (addi, lw, ebreak), S-type (sw), and B-type (beq) instructions, with remaining RV32I instruction coverage in progress.
 </div>
+
+<details>
+<summary>Sequencer</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+
+<details>
+<summary>Driver</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+
+<details>
+<summary>DUT</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+
+<details>
+<summary>Monitor</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+
+<details>
+<summary>Scoreboard</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+
+<details>
+<summary>Interface</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+
+<details>
+<summary>Sequence Item</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+
+<details>
+<summary>Xbar Item</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+
+<details>
+<summary>Reference Model</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+
+<details>
+<summary>Testbench Package</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+
+<details>
+<summary>Testbench Top</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+
+<details>
+<summary>Test Plan</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
 
 </div>
 </details>
