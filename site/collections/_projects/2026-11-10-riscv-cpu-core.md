@@ -1217,16 +1217,449 @@ endmodule</code></pre>
 <details>
 <summary>Monitor</summary>
 <div class="code-description">
-  <strong>Approach:</strong> 
+  <strong>Approach:</strong> Monitor is the portion of the UVM that literally monitors the interface's signals and turns the observed behavior into transactions. Again, most of this code was provided so functionality will be emphasized instead.
+  <br><br>
+  First, the interface of the CPU is instantiated, as well as a mailbox for the transactions. There are also a bunch of state variables for keeping track of pending external reads, cpu loads and stores that are still in flight, and the previous reset, active, and halted states so the monitor can tell when something changes. The constructor just sets all of these to 0, creates the mailbox, and turns logging on.
+  <br><br>
+  Next, there are a few tasks including send, observe external read, observe cpu memory, and the main run loop.
+  <br><br>
+  Send essentially creates a new transaction with whatever kind, address, data, and write flag was observed, and puts it in the mailbox for the scoreboard.
+  <br><br>
+  Observe external read matches each external read request with its response. If there's no read pending, it saves the address and marks a read as pending, then once rready goes high it logs the read and sends it to the scoreboard with the data that came back.
+  <br><br>
+  Observe cpu memory is how the monitor reports each cpu data memory access only once. For stores, it saves the address and data while the store is active, and once the store isn't active anymore it sends it. If a different store starts right after with no idle cycle in between, it sends the old one first so it doesn't get overwritten. Loads work the same way, except it also tracks that a load is in flight and captures the read data.
+  <br><br>
+  Lastly, the run task checks the interface every clock cycle. By comparing against the previous cycle, it sends an event when reset goes high (and clears all the pending state), when the cpu starts, and when the cpu halts. It also sends external writes when the cpu isn't active, and calls the read and memory tasks whenever there's something for them to handle. At the end of each cycle it saves the current active and halted states for the next comparison.
 </div>
+<pre><code class="language-verilog">/*
+ * Watches the DUT interface and sends observed events to the scoreboard. It
+ * keeps enough state to match requests with responses, including responses
+ * that take more than one cycle.
+ */
+class cpu_monitor #(int DataSize=32, int AddrSize=14);
+
+    virtual interface cpu_if #(.DataSize(DataSize), .AddrSize(AddrSize)) cpuVif;
+
+    mailbox #(cpu_xbar_item #(DataSize, AddrSize)) mon_box;
+
+    // State for external reads
+    bit                  pending_read;                 // A read is waiting for rready
+    logic [AddrSize-1:0] pending_read_addr;            // Address of that read
+
+    // State for CPU data-memory requests
+    bit                  load_in_flight;    // A CPU load is waiting for data
+    logic [9:0]          load_addr;         // Address of that load
+    bit                  prev_store_valid;  // A store was still active last cycle
+    logic [9:0]          prev_store_addr;   // Address of that store
+    logic [DataSize-1:0] prev_load_data;    // Data captured on the last active cycle of that load
+    logic [DataSize-1:0] prev_store_data;   // Data for that store
+    bit                  prev_load_valid;   // A load was still active last cycle
+    logic [9:0]          prev_load_addr;    // Address of that load
+
+    // Detecting state changes
+    bit prev_cpu_active;          // Previous CPU memory-ownership state
+    bit prev_cpu_halted;          // Previous CPU halt state
+    bit prev_reset;               // Previous reset state
+    int errors;                   // Number of interface errors found
+
+    bit log_transactions;         // Optional transaction logging flag
+
+    // Constructor
+    function new(virtual interface cpu_if #(DataSize, AddrSize) cpuVif);
+        this.cpuVif = cpuVif;
+        this.mon_box = new();
+        this.pending_read     = 1'b0;
+        this.load_in_flight   = 1'b0;
+        this.prev_store_valid = 1'b0;
+        this.prev_load_valid  = 1'b0;
+        this.prev_cpu_active  = 1'b0;
+        this.prev_cpu_halted  = 1'b0;
+        this.prev_reset       = 1'b0;
+        this.log_transactions = 1'b1;
+        this.errors           = 0;
+    endfunction: new
+
+    // Create a transaction for an observed event and send it to the scoreboard
+    task send(input trans_kind_e kind,
+              input logic [AddrSize-1:0] addr, input logic [DataSize-1:0] data,
+              input logic is_write=1'b0);
+
+        cpu_xbar_item #(DataSize, AddrSize) trans;
+
+        trans = new();
+        trans.kind     = kind;
+        trans.addr     = addr;
+        trans.data     = data;
+        trans.is_write = is_write;
+
+        mon_box.put(trans);
+    endtask: send
+
+    // Match each external read request with its response
+    task observe_external_read();
+        if (!pending_read) begin
+            // A new external read request just started this cycle
+            pending_read      = 1'b1;
+            pending_read_addr = cpuVif.cb.addr;
+        end
+
+        if (cpuVif.cb.rready) begin
+            if (log_transactions) begin
+                $display($stime, " Mon: External read Addr: 0x%04x, Data: 0x%08x\n",
+                         pending_read_addr, cpuVif.cb.rdata);
+            end
+            send(XBAR_READ, pending_read_addr, cpuVif.cb.rdata, 1'b0);
+            pending_read = 1'b0;
+        end
+    endtask: observe_external_read
+
+    // Report each CPU data-memory request once
+    task observe_cpu_memory();
+        bit active;
+
+        active = cpuVif.cb.cpu_active &amp;&amp; cpuVif.cb.dsram_en;
+
+        // Stores
+        if (active &amp;&amp; cpuVif.cb.dsram_write_en) begin
+            if (prev_store_valid &amp;&amp; (cpuVif.cb.dsram_addr != prev_store_addr)) begin
+                // A different store started before the previous one was
+                // reported (no idle cycle between them) - flush it now so
+                // it isn't silently overwritten.
+                send(CPU_STORE, {4'b0, prev_store_addr}, prev_store_data, 1'b1);
+            end
+            prev_store_valid = 1'b1;
+            prev_store_addr  = cpuVif.cb.dsram_addr;
+            prev_store_data  = cpuVif.cb.dsram_wdata;
+        end else if (prev_store_valid &amp;&amp; !active) begin
+            send(CPU_STORE, {4'b0, prev_store_addr}, prev_store_data, 1'b1);
+            prev_store_valid = 1'b0;
+        end
+
+        // Loads
+        if (active &amp;&amp; !cpuVif.cb.dsram_write_en) begin
+            if (prev_load_valid &amp;&amp; (cpuVif.cb.dsram_addr != prev_load_addr)) begin
+                // Same reasoning as stores: a different load started before
+                // the previous one was reported.
+                send(CPU_LOAD, {4'b0, prev_load_addr}, prev_load_data, 1'b0);
+            end
+            load_in_flight  = 1'b1;
+            load_addr       = cpuVif.cb.dsram_addr;
+            prev_load_valid = 1'b1;
+            prev_load_addr  = cpuVif.cb.dsram_addr;
+            prev_load_data  = cpuVif.cb.dsram_rdata;
+        end else if (prev_load_valid &amp;&amp; !active) begin
+            send(CPU_LOAD, {4'b0, prev_load_addr}, prev_load_data, 1'b0);
+            load_in_flight  = 1'b0;
+            prev_load_valid = 1'b0;
+        end
+    endtask: observe_cpu_memory
+
+    // Monitor the DUT once per clock and pass new events to the scoreboard
+    task run();
+        forever begin
+            @(cpuVif.cb);
+
+            if (cpuVif.cb.reset &amp;&amp; !prev_reset) begin
+                send(DUT_RESET, '0, '0);
+                pending_read = 1'b0;
+                load_in_flight = 1'b0;
+                prev_store_valid = 1'b0;
+                prev_load_valid = 1'b0;
+                $display($stime, " Mon: Reset asserted\n");
+            end
+            prev_reset = cpuVif.cb.reset;
+
+            if (cpuVif.cb.cpu_active &amp;&amp; !prev_cpu_active) begin
+                send(CPU_START, '0, '0);
+                $display($stime, " Mon: CPU started executing\n");
+            end
+
+            if (cpuVif.cb.cpu_halted &amp;&amp; !prev_cpu_halted) begin
+                send(CPU_HALT, '0, '0);
+                $display($stime, " Mon: cpu_halted_o asserted\n");
+            end
+
+            if (cpuVif.cb.w_en &amp;&amp; !cpuVif.cb.cpu_active) begin
+                if (log_transactions) begin
+                    $display($stime, " Mon: External write Addr: 0x%04x, Data: 0x%08x\n",
+                             cpuVif.cb.addr, cpuVif.cb.wdata);
+                end
+
+                send(XBAR_WRITE, cpuVif.cb.addr, cpuVif.cb.wdata, 1'b1);
+            end
+
+            if ((cpuVif.cb.r_en &amp;&amp; !cpuVif.cb.cpu_active) || pending_read) begin
+                observe_external_read();
+            end
+
+            if (load_in_flight || (cpuVif.cb.cpu_active &amp;&amp; cpuVif.cb.dsram_en) ||
+                prev_store_valid || prev_load_valid) begin
+                observe_cpu_memory();
+            end
+
+            prev_cpu_active = cpuVif.cb.cpu_active;
+            prev_cpu_halted = cpuVif.cb.cpu_halted;
+        end
+    endtask: run
+
+endclass: cpu_monitor</code></pre>
 </details>
 
 
 <details>
 <summary>Scoreboard</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> The scoreboard essentially monitors the results that the monitor gives it, and compares it with the expected results of a correct CPU.
+  <br><br>
+  First, there's a mailbox for the transactions coming from the monitor and an instance of the reference model, which is the golden model that predicts what a correct cpu should do. The scoreboard also keeps its own expected instruction memory, data memory, registers, and a queue of expected stores, along with some counters for checks and errors. The constructor sets all of these to defaults, with instruction memory filled with ebreaks and everything else at 0.
+  <br><br>
+  Next, set test just sets the test name that shows up when something fails, and fail increments the errors, prints the error, and ends the sim unless NO_STOP_ON_ERROR is passed in, so it can keep going and record every mismatch during bug hunting.
+  <br><br>
+  The run task is the main part, where it keeps taking transactions from the mailbox and handles each kind with a case statement. On a reset, it clears the expected registers and stores but leaves memory alone. On an external write, it updates the expected instruction or data memory, and fails if something tries to write to the register window since that's read only. On an external read, it compares the data that came back with the expected memory or register value.
+  <br><br>
+  When the cpu starts, it loads the expected memories into the reference model and runs it, saving the predicted registers and stores. Then each cpu store gets compared with the next predicted store (and the expected memory gets updated either way since the write really happened), and each cpu load gets compared with the expected data memory. Lastly, when the cpu halts, it checks that there are no predicted stores left that never showed up, and that the expected data memory matches the reference model.
 </div>
+<pre><code class="language-verilog">/*
+ * Checks monitor transactions against independent predictions of what the DUT
+ * should do, with the help of a golden model (ref_model). It keeps its own
+ * memory and register values to check against the actual DUT.
+ */
+class cpu_sb #(int DataSize=32, int AddrSize=14);
+
+    mailbox #(cpu_xbar_item #(DataSize, AddrSize)) sb_box;
+
+    cpu_ref_model ref_model;
+
+    // DUT state as tracked by the scoreboard
+    logic [31:0] expected_imem [ISRAM_WORDS];
+    logic [31:0] expected_dmem [DSRAM_WORDS];
+    logic [31:0] expected_regs [REG_COUNT];
+    ref_store_t  expected_stores [$];
+
+    // Test and comparison states
+    string test_name;          // Name shown with a scoreboard failure
+    bit program_running;       // A CPU program has an active reference prediction
+    bit log_transactions;      // Optional external-write logging switch
+
+    // Register reads are checked only after the CPU finishes normally
+    bit checking_regs;            // Compare register reads only after a clean halt
+    int checks;                   // Number of completed comparisons
+    int errors;                   // Number of scoreboard mismatches
+    int observed_stores;          // CPU stores seen in the current program
+
+    // Constructor
+    function new(mailbox #(cpu_xbar_item #(DataSize, AddrSize)) sb_box);
+        this.sb_box = sb_box;
+        this.ref_model = new();
+        this.test_name = "startup";
+        this.program_running = 1'b0;
+        this.log_transactions = 1'b1;
+        this.checking_regs = 1'b1;
+        this.checks = 0;
+        this.errors = 0;
+        foreach (expected_imem[i]) begin
+            expected_imem[i] = EBREAK_WORD;
+        end
+        foreach (expected_dmem[i]) begin
+            expected_dmem[i] = '0;
+        end
+        foreach (expected_regs[i]) begin
+            expected_regs[i] = '0;
+        end
+    endfunction: new
+
+    function void set_test(input string name);
+        this.test_name = name;
+    endfunction: set_test
+
+    // Record every mismatch during bug hunt, while retaining fail-fast behavior
+    // for normal member regressions.
+    function void fail(input string message);
+        errors++;
+        $error($stime, " SB: [%s] %s\n", test_name, message);
+        if (!$test$plusargs("NO_STOP_ON_ERROR"))
+            $finish;
+    endfunction: fail
+
+    // Check monitor transactions against predictions
+    task run();
+        cpu_xbar_item #(DataSize, AddrSize) trans;
+
+        forever begin
+            sb_box.get(trans);
+
+            case (trans.kind)
+
+                // Reset clears CPU state but does not erase the memories
+                DUT_RESET: begin
+                    foreach (expected_regs[i]) begin
+                        expected_regs[i] = '0;
+                    end
+                    expected_stores.delete();
+                    program_running = 1'b0;
+                end
+
+                // Track writes made through the DUT's external memory port
+                XBAR_WRITE: begin
+                    case (trans.get_window())
+                        WIN_ISRAM: begin
+                            expected_imem[trans.word_index()] = trans.data;
+                            if (log_transactions) begin
+                                $display($stime, " SB: External write imem[0x%03x] &lt;- 0x%08x\n",
+                                         trans.word_index(), trans.data);
+                            end
+                        end
+                        WIN_DSRAM: begin
+                            expected_dmem[trans.word_index()] = trans.data;
+                            if (log_transactions) begin
+                                $display($stime, " SB: External write dmem[0x%03x] &lt;- 0x%08x\n",
+                                         trans.word_index(), trans.data);
+                            end
+                        end
+                        WIN_REG: begin
+                            fail($sformatf(
+                                "external write to the register file window at 0x%04x - that window is read only",
+                                trans.addr));
+                        end
+                    endcase
+                end
+
+                // Compare external read data with the scoreboard's expected memory
+                XBAR_READ: begin
+                    logic [31:0] expected;
+                    string what;
+
+                    case (trans.get_window())
+                        WIN_ISRAM: begin
+                            expected = expected_imem[trans.word_index()];
+                            what     = $sformatf("imem[0x%03x]", trans.word_index());
+                        end
+                        WIN_DSRAM: begin
+                            expected = expected_dmem[trans.word_index()];
+                            what     = $sformatf("dmem[0x%03x]", trans.word_index());
+                        end
+                        WIN_REG: begin
+                            expected = expected_regs[trans.addr[6:2]];
+                            what     = $sformatf("register x%0d", trans.addr[6:2]);
+                        end
+                        default: begin
+                            expected = 'x;
+                            what     = $sformatf("unmapped address 0x%04x", trans.addr);
+                        end
+                    endcase
+
+                    if ((trans.get_window() == WIN_REG) &amp;&amp; !checking_regs) begin
+                        $display($stime, " SB: External read %s returned 0x%08x (not checked)\n",
+                                 what, trans.data);
+                    end else begin
+                        checks++;
+                        if (trans.data === expected) begin
+                            $display($stime,
+                                     " SB: External read %s, Expected 0x%08x, Matches Actual 0x%08x\n",
+                                     what, expected, trans.data);
+                        end else begin
+                            fail($sformatf("read of %s returned 0x%08x, expected 0x%08x",
+                                           what, trans.data, expected));
+                        end
+                    end
+                end
+
+                // Run the reference model when CPU execution begins
+                CPU_START: begin
+                    ref_model.load_imem(expected_imem);
+                    ref_model.load_dmem(expected_dmem);
+                    ref_model.run(MAX_REF_INSTR);
+
+                    foreach (ref_model.regs[i]) begin
+                        expected_regs[i] = ref_model.regs[i];
+                    end
+
+                    expected_stores.delete();
+                    foreach (ref_model.store_queue[i]) begin
+                        expected_stores.push_back(ref_model.store_queue[i]);
+                    end
+
+                    observed_stores = 0;
+                    program_running = 1'b1;
+
+                    $display($stime, " SB: CPU_START - ref model predicts halt=%0d after %0d instr (timed_out=%0d)\n",
+                             ref_model.halted, ref_model.instr_retired, ref_model.timed_out);
+                end
+
+                // Each CPU store must match the next expected store
+                CPU_STORE: begin
+                    int index;
+                    ref_store_t expected_store;
+
+                    index = trans.addr[9:0];
+                    observed_stores++;
+
+                    // The write genuinely happened on the DUT, so the model of
+                    // memory must reflect it even if the comparison below fails.
+                    expected_dmem[index] = trans.data;
+
+                    if (expected_stores.size() == 0) begin
+                        fail($sformatf(
+                            "unexpected CPU store to dmem[0x%03x] = 0x%08x with no outstanding predicted store",
+                            index, trans.data));
+                    end else begin
+                        expected_store = expected_stores.pop_front();
+                        checks++;
+                        if ((index == expected_store.addr) &amp;&amp; (trans.data === expected_store.data)) begin
+                            $display($stime, " SB: CPU store dmem[0x%03x] &lt;= 0x%08x matches prediction\n",
+                                     index, trans.data);
+                        end else begin
+                            fail($sformatf(
+                                "CPU store #%0d dmem[0x%03x] = 0x%08x, expected dmem[0x%03x] = 0x%08x",
+                                observed_stores, index, trans.data, expected_store.addr, expected_store.data));
+                        end
+                    end
+                end
+
+                // Each CPU load must return the current expected memory value
+                CPU_LOAD: begin
+                    logic [31:0] expected;
+                    int index;
+
+                    index    = trans.addr[9:0];
+                    expected = expected_dmem[index];
+                    checks++;
+
+                    if (trans.data === expected) begin
+                        $display($stime, " SB: CPU load dmem[0x%03x] = 0x%08x matches prediction\n",
+                                 index, trans.data);
+                    end else begin
+                        fail($sformatf("CPU load dmem[0x%03x] returned 0x%08x, expected 0x%08x",
+                                        index, trans.data, expected));
+                    end
+                end
+
+                // A normal halt must finish all expected CPU activity
+                CPU_HALT: begin
+                    if (expected_stores.size() != 0) begin
+                        fail($sformatf("CPU halted with %0d predicted store(s) never observed",
+                                        expected_stores.size()));
+                    end
+
+                    foreach (expected_dmem[i]) begin
+                        if (expected_dmem[i] !== ref_model.dmem[i]) begin
+                            fail($sformatf("dmem[0x%03x] = 0x%08x at halt, reference model predicts 0x%08x",
+                                            i, expected_dmem[i], ref_model.dmem[i]));
+                        end
+                    end
+
+                    program_running = 1'b0;
+
+                    $display($stime, " SB: CPU halted cleanly, %0d store(s) observed, %0d check(s) passed so far\n",
+                             observed_stores, checks);
+                end
+
+                default: ;
+            endcase
+        end
+    endtask: run
+
+endclass: cpu_sb</code></pre>
 </details>
 
 
