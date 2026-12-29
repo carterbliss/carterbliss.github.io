@@ -1750,8 +1750,159 @@ endinterface</code></pre>
 <details>
 <summary>Sequence Item</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> The sequence item helps by representing one randomized instruction encoded into a program word, packaged to the driver.
+  <br><br>
+  This class helps by constraining the opcodes to what the CPU was designed for according to the RTL. Next we prioritize weighted randomization for certain parts we want to vary in random testing, such as prioritizing the x0 register.
+  <br><br>
+  To complete the immediate constraint, I ensured to keep the value within the 2's complement signed bounds, which is -2048 to 2047 for the 12-bit I and S type, and -4096 to 4095 for the 13-bit B type.
+  <br><br>
+  For keeping the byte address within data SRAM limits, I couldn't just check imm by itself since the actual address is rs1 + imm, so I used reg_snapshot to get the value sitting in rs1 and added imm to it. That sum has to be a multiple of 4 so it's word aligned, and it has to be between 0 and (DSRAM_WORDS*4) - 4. The -4 is there because the address points to the first byte of a word, so the last legal word starts 4 bytes before the end of the SRAM, anything past that would read off the end. This way rs1 still follows the same distribution as everything else, the solver just picks an imm that works with whatever value is in it.
+  <br><br>
+  For the register only instructions (add, sub, sll, srl) the immediate isn't used, so it just gets set to 0. For the branch target, the offset has to be a multiple of 4 and at least 4 so it always jumps forward and can never loop back on itself, and idx + imm/4 has to stay less than prog_len so it never jumps past the end of the program and skips the ebreak. There's also a constraint so a branch can't show up in the last generated slot, since there'd be nowhere forward for it to go.
+  <br><br>
+  Lastly, randomly picked registers almost never hold the same value, so beq would basically never be taken. To fix that I put a dist on whether reg_snapshot[rs1] equals reg_snapshot[rs2], so it's taken about 50% of the time and not taken the other 50%, which gets both outcomes covered. After that, encode() packs the fields into the actual 32-bit instruction word based on the format for each op, and asm() turns it into readable assembly like add x1, x2, x3 for the logs and scoreboard failures.
 </div>
+<pre><code class="language-verilog">/*
+ * One randomized instruction used to build a program. Constraints must turn
+ * random fields into useful, legal stimulus and keep generated control flow
+ * able to reach the ebreak appended by the sequencer.
+ *
+ * All cpu_seq_item transactions get converted into cpu_xbar_item transactions by
+ * the sequencer.
+ */
+class cpu_seq_item #(int DataSize=32, int AddrSize=14);
+
+    // Randomizable instruction fields
+    rand instr_e     op;
+    rand logic [4:0] rs1;
+    rand logic [4:0] rs2;
+    rand logic [4:0] rd;
+    rand int         imm;
+
+    // Set by the sequencer before randomize()
+    int idx;        // Position of this instruction in the program
+    int prog_len;   // Length used by branch constraints
+
+    // Architectural register values when this instruction would execute.
+    // The sequencer supplies this context before randomize(). rs1 is still
+    // randomized; this array tells a constraint the value of the selected
+    // base register without reserving or forcing an address register.
+    logic [REG_COUNT-1:0][31:0] reg_snapshot;
+
+    // Keep generated instructions within the supported instruction set
+    constraint c_opcode {
+        op inside {OP_ADD, OP_ADDI, OP_SUB, OP_SLL, OP_SRL, OP_LW, OP_SW, OP_BEQ};
+    }
+
+    // Weighted distributions for registers to increase likelihood of register x0 in testing
+    constraint c_reg_bias {
+        rd  dist { 0 :/ 5,  [1:7] :/ 70, [8:31] :/ 25 };
+        rs1 dist { 0 :/ 10, [1:7] :/ 70, [8:31] :/ 20 };
+        rs2 dist { 0 :/ 10, [1:7] :/ 70, [8:31] :/ 20 };
+    }
+
+    // TODO: Complete the immediate constraint
+    constraint c_imm_range {
+        if (op inside {OP_ADDI, OP_LW, OP_SW}){
+            imm inside {[-2048:2047]}; // keeps it inside a 12-bit signed for I/S type
+        }
+        if (op == OP_BEQ){
+            imm inside {[-4096:4095]}; // keeps it inside a 13-bit signed for B type
+        }
+    }
+
+    // TODO: Keep each load/store effective byte address word-aligned and
+    // inside data SRAM. Checking imm by itself is not sufficient because the
+    // address also depends on the runtime value of the randomized rs1.
+    // Use reg_snapshot to describe the legal relationship while preserving
+    // the existing rs1 distribution; do not solve this by forcing rs1 to x0
+    // or to a dedicated address register.
+    constraint c_mem_align {
+        if (op inside {OP_LW, OP_SW}){
+            (signed'(reg_snapshot[rs1]) + imm) % 4 == 0;
+            (signed'(reg_snapshot[rs1]) + imm) inside {[0:(DSRAM_WORDS*4) - 4]};
+        }
+    }
+
+    // Immediate values are constrained to 0 during these register-only instructions
+    constraint c_imm_unused {
+        (op inside {OP_ADD, OP_SUB, OP_SLL, OP_SRL}) -&gt; imm == 0;
+    }
+
+    // TODO: Complete the branch constraint to avoid loops
+    constraint c_branch_target {
+        (op == OP_BEQ) -&gt; (imm % 4 == 0) &amp;&amp; (imm &gt;= 4) &amp;&amp; ((idx + imm/4 &lt; prog_len));
+    }
+
+    // Prevent a branch in the final generated slot
+    constraint c_no_branch_at_end {
+        (prog_len - idx &lt; 2) -&gt; op != OP_BEQ;
+    }
+
+    // TODO: Randomly-generated registers rarely compare equal. Bias the operands
+    // so both branch outcomes occur often enough to close coverage.
+    constraint c_branch_taken_bias {
+        if (op == OP_BEQ){
+            (reg_snapshot[rs1] == reg_snapshot[rs2]) dist {1 :/ 50, 0 :/ 50}; //assigns relative weights to ranges, this makes true happen 50% time, and false happen tother 50%
+        }
+    }
+
+    // Constructor
+    function new();
+        idx = 0;
+        prog_len = 1;
+        reg_snapshot = '0;
+    endfunction: new
+
+    // Encode the instruction fields into an instruction-memory word
+    function logic [31:0] encode();
+        logic [31:0] word;
+        logic [11:0] i_imm;
+        logic [11:0] s_imm;
+        logic [12:0] b_imm;
+
+        i_imm = imm[11:0];
+        s_imm = imm[11:0];
+        b_imm = imm[12:0];
+        word = '0;
+
+        case (op)
+            OP_ADD: word = {7'b0000000, rs2, rs1, 3'b000, rd, 7'b0110011};
+            OP_SUB: word = {7'b0100000, rs2, rs1, 3'b000, rd, 7'b0110011};
+            OP_SLL: word = {7'b0000000, rs2, rs1, 3'b001, rd, 7'b0110011};
+            OP_SRL: word = {7'b0000000, rs2, rs1, 3'b101, rd, 7'b0110011};
+            OP_ADDI: word = {i_imm, rs1, 3'b000, rd, 7'b0010011};
+            OP_LW: word = {i_imm, rs1, 3'b010, rd, 7'b0000011};
+            OP_SW: word = {s_imm[11:5], rs2, rs1, 3'b010, s_imm[4:0], 7'b0100011};
+            OP_BEQ: word = {b_imm[12], b_imm[10:5], rs2, rs1, 3'b000, b_imm[4:1], b_imm[11], 7'b1100011};
+            OP_EBREAK: word = EBREAK_WORD;
+            default: word = '0;   // Decodes to a NOP
+        endcase
+
+        return word;
+    endfunction: encode
+
+    // Format the instruction for logs and scoreboard failures
+    function string asm();
+        case (op)
+            OP_ADD: return $sformatf("add x%0d, x%0d, x%0d", rd, rs1, rs2);
+            OP_SUB: return $sformatf("sub x%0d, x%0d, x%0d", rd, rs1, rs2);
+            OP_SLL: return $sformatf("sll x%0d, x%0d, x%0d", rd, rs1, rs2);
+            OP_SRL: return $sformatf("srl x%0d, x%0d, x%0d", rd, rs1, rs2);
+            OP_ADDI: return $sformatf("addi x%0d, x%0d, %0d",  rd, rs1, imm);
+            OP_LW: return $sformatf("lw x%0d, %0d(x%0d)",  rd, imm, rs1);
+            OP_SW: return $sformatf("sw x%0d, %0d(x%0d)",  rs2, imm, rs1);
+            OP_BEQ: return $sformatf("beq x%0d, x%0d, %0d",  rs1, rs2, imm);
+            OP_EBREAK: return "ebreak";
+            default: return "nop";
+        endcase
+    endfunction: asm
+
+    function void display();
+        $display($stime, " Seq: [%0d] 0x%08x  %s\n", idx, encode(), asm());
+    endfunction: display
+
+endclass: cpu_seq_item</code></pre>
 </details>
 
 
