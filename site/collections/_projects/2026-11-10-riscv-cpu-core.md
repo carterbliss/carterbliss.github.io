@@ -859,8 +859,212 @@ endclass: cpu_sequencer</code></pre>
 <details>
 <summary>Driver</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> The next part of the UVM-style testbench is the driver, which converts the high-level requests into cycle-accurate pin activity. Like the sequencer, only a portion of this was written by me so I'm going to focus on the functionality of code versus design decisions.
+  <br><br>
+  I'd like to point out how there is an instance variable of a cpu interface, whose low level details will be covered later on. However, this is how system verilog can bundle signals together for functionality. Additionally, there is also a mailbox variable instantiated, and a few more helper variables as well as constants.
+  <br><br>
+  The driver has a constructor which assigns the modifiable instance variables to their defaults (whether that's passed in or a constant). Next, the driver has a variety of tasks that follows the class, including reset, xbar writing, xbar reading, starting the cpu, waiting for a halt, running a program, halting the cpu, and a main driver loop.
+  <br><br>
+  In reset, you can intuitively guess that each signal gets put into its default position, which is used as 0 for most. The reset is then held for 5 cycles instead of 1 to make sure everything in the DUT actually sees reset on a clock edge and settles, and then asserts reset low, waiting 2 more cycles before anything else runs.
+  <br><br>
+  Xbar write is how we send a write through the DUT's external memory port. First it throws an error if the address isn't word aligned. Then on the next clock it puts the address and data on the port and sets write enable high, and one cycle later it drops write enable and clears the address and data back to 0.
+  <br><br>
+  Xbar read is pretty similar, it checks alignment, then puts the address on the port and sets read enable high. Then it waits for rready while counting cycles, and if it hits the xbar timeout it increments the timeouts and throws an error, else it saves the read data into last_rdata. Lastly it drops read enable and clears the address.
+  <br><br>
+  Starting the cpu first asserts enable cpu high, then waits one clock cycle, then asserts enable cpu low.
+  <br><br>
+  Waiting for the cpu to halt counts clock cycles until the cpu reports halted, and times out if the count hits the limit. If it gets timed out, it increments the timeouts and throws an error, else the last run completed is set high.
+  <br><br>
+  Running a program essentially starts the cpu and then waits for it to halt.
+  <br><br>
+  Halting the cpu sets halt cpu high, then waits each clock cycle while the cpu is still active, and times out if the count hits the run timeout. Then it sets halt cpu back low, and if timed out, it throws an error.
+  <br><br>
+  Lastly, the run task essentially keeps taking transactions from the mailbox and drives them through the DUT, doing a write or read depending on is_write.
 </div>
+<pre><code class="language-verilog">/*
+ * Converts sequences from the sequencer into signals that drive the external
+ * port of the DUT. This is the only class that drives the DUT. It uses the
+ * clocking block to avoid races with the monitor.
+ *
+ * Check memory_controller to see how it arbitrates memory ownership between
+ * the CPU and the external port, and acts as a crossbar (xbar) to route external
+ * access to ISRAM, DSRAM, and registers.
+ */
+class cpu_driver #(int DataSize=32, int AddrSize=14);
+
+    virtual interface cpu_if #(.DataSize(DataSize), .AddrSize(AddrSize)) cpuVif;
+
+    mailbox #(cpu_xbar_item #(DataSize, AddrSize)) xbar_box;
+
+    // Maximum cycles to wait for an external read to finish
+    int xbar_timeout = 32;
+
+    // Maximum cycles to wait for the CPU to halt
+    int run_timeout = 20000;
+
+    int timeouts;                // Counts timeout failures
+    bit last_run_completed;      // High when the CPU reports a clean halt
+
+    logic [DataSize-1:0] last_rdata;  // Captured value from the most recent xbar_read
+
+    // Constructor
+    function new(virtual interface cpu_if #(DataSize, AddrSize) cpuVif,
+                 mailbox #(cpu_xbar_item #(DataSize, AddrSize)) xbar_box);
+        this.cpuVif   = cpuVif;
+        this.xbar_box = xbar_box;
+        this.timeouts = 0;
+        this.last_run_completed = 1'b0;
+    endfunction: new
+
+    // Put the DUT into a known reset state
+    task reset_task();
+        cpuVif.cb.en_cpu   &lt;= 1'b0;
+        cpuVif.cb.reset    &lt;= 1'b1;
+        cpuVif.cb.halt_cpu &lt;= 1'b0;
+        cpuVif.cb.addr     &lt;= '0;
+        cpuVif.cb.wdata    &lt;= '0;
+        cpuVif.cb.w_en     &lt;= 1'b0;
+        cpuVif.cb.r_en     &lt;= 1'b0;
+
+        repeat (5) @(cpuVif.cb);  // reset is held for 5 cycles instead of 1
+
+        cpuVif.cb.reset &lt;= 1'b0;
+        repeat (2) @(cpuVif.cb);
+    endtask: reset_task
+
+    // Send one write through the DUT's external memory port
+    task xbar_write(input logic [AddrSize-1:0] addr, input logic [DataSize-1:0] data);
+        if (addr[1:0] != 2'b00) begin
+            $error($stime, " Drv: external write address 0x%0x is not word aligned\n", addr);
+        end
+
+        @(cpuVif.cb);
+        cpuVif.cb.addr  &lt;= addr;
+        cpuVif.cb.wdata &lt;= data;
+        cpuVif.cb.w_en  &lt;= 1'b1;
+
+        @(cpuVif.cb);
+        cpuVif.cb.w_en  &lt;= 1'b0;
+        cpuVif.cb.addr  &lt;= '0;
+        cpuVif.cb.wdata &lt;= '0;
+    endtask: xbar_write
+
+    // Send one read through the external memory port and wait for its data
+    task xbar_read(input logic [AddrSize-1:0] addr);
+        bit timed_out;
+        int count;
+
+        if (addr[1:0] != 2'b00) begin
+            $error($stime, " Drv: external read address 0x%0x is not word aligned\n", addr);
+        end
+
+        timed_out = 1'b0;
+        count     = 0;
+
+        @(cpuVif.cb);
+        cpuVif.cb.addr &lt;= addr;
+        cpuVif.cb.r_en &lt;= 1'b1;
+        @(cpuVif.cb);
+
+        while (!cpuVif.cb.rready &amp;&amp; !timed_out) begin
+            count++;
+            if (count &gt;= xbar_timeout) timed_out = 1'b1;
+            @(cpuVif.cb);
+        end
+
+        if (timed_out) begin
+            timeouts++;
+            $error($stime, " Drv: external read at 0x%0x timed out after %0d cycles\n", addr, xbar_timeout);
+        end else begin
+            last_rdata = cpuVif.cb.rdata;
+        end
+
+        cpuVif.cb.r_en &lt;= 1'b0;
+        cpuVif.cb.addr &lt;= '0;
+    endtask: xbar_read
+
+    // Drive a start request for one CPU run
+    task start_cpu();
+        cpuVif.cb.en_cpu &lt;= 1'b1;
+        @(cpuVif.cb);
+        cpuVif.cb.en_cpu &lt;= 1'b0;
+    endtask: start_cpu
+
+    // Wait for the CPU to halt, or fail after the allowed number of cycles
+    task wait_for_halt(output int cycles, input int max_cycles=0);
+        int limit;
+        bit timed_out;
+
+        limit     = (max_cycles == 0) ? run_timeout : max_cycles;
+        cycles    = 0;
+        timed_out = 1'b0;
+        last_run_completed = 1'b0;
+
+        while (!cpuVif.cb.cpu_halted &amp;&amp; !timed_out) begin
+            @(cpuVif.cb);
+            cycles++;
+            if (cycles &gt;= limit) timed_out = 1'b1;
+        end
+
+        if (timed_out) begin
+            timeouts++;
+            $error($stime, " Drv: CPU did not halt within %0d cycles\n", limit);
+        end else begin
+            last_run_completed = 1'b1;
+        end
+    endtask: wait_for_halt
+
+    // Start CPU and wait for it to halt
+    task run_program(input int max_cycles=0);
+        int cycles;
+
+        last_run_completed = 1'b0;
+        start_cpu();
+        wait_for_halt(cycles, max_cycles);
+    endtask: run_program
+
+    // Stop a program through an external halt and wait for memory ownership
+    // to return to the external port
+    task halt_cpu_now();
+        int count;
+        bit timed_out;
+
+        count     = 0;
+        timed_out = 1'b0;
+
+        @(cpuVif.cb);
+        cpuVif.cb.halt_cpu &lt;= 1'b1;
+
+        while (cpuVif.cb.cpu_active &amp;&amp; !timed_out) begin
+            @(cpuVif.cb);
+            count++;
+            if (count &gt;= run_timeout) timed_out = 1'b1;
+        end
+
+        cpuVif.cb.halt_cpu &lt;= 1'b0;
+
+        if (timed_out) begin
+            timeouts++;
+            $error($stime, " Drv: halt_cpu_now timed out waiting for external ownership\n");
+        end
+    endtask: halt_cpu_now
+
+    // Main driver loop. Keeps taking transactions from the mailbox and
+    // driving them through the DUT
+    task run();
+        cpu_xbar_item #(DataSize, AddrSize) trans;
+
+        forever begin
+            xbar_box.get(trans);
+            if (trans.is_write) begin
+                xbar_write(trans.addr, trans.data);
+            end else begin
+                xbar_read(trans.addr);
+            end
+        end
+    endtask: run
+
+endclass: cpu_driver</code></pre>
 </details>
 
 
