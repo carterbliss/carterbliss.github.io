@@ -2981,36 +2981,36 @@ These bug hunts were run with random testing on a provided CPU with known bugs t
 
 <figure style="margin:16px 0;">
   <img src="/images/riscv-bug1-random.png" alt="SimVision waveform of the random instance of bug 1" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #1 in SimVision. lw x30, 708(x3) (isram_rdata 2C41AF03) loads 0x768EAAFB into x30, as shown on dsram_rdata. The very next instruction, beq x30, x7, 48 (isram_rdata 027F0863, isram_addr 004), compares x30 against x7 = 0. Since 0x768EAAFB does not equal 0, the branch should not be taken and the next fetch should be word 005. Instead, isram_addr jumps straight from 004 to 010, meaning the branch was taken using x30's old value of 0. The stores that should have run are skipped, and the CPU reaches the ebreak at word 011 and halts.</figcaption>
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #1 in SimVision. The beq right after lw x30 is taken using x30's old value of 0, so the CPU skips the stores and halts early.</figcaption>
 </figure>
 
 <figure style="margin:16px 0;">
   <img src="/images/riscv-bug1-repro.png" alt="SimVision waveform of the reproduced instance of bug 1" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #1 in SimVision. This is the minimized test: x1 = 5, sw x1 to dmem[0], nop, lw x3, 0(x0), beq x3, x0, 8, then addi x10, x0, 1 as the fall-through and addi x11, x0, 1 as the branch target. The lw puts 0x00000005 on mem_data_o and dsram_rdata_i, so x3 should be 5. In the next cycle the beq reads x3 (rs1_addr_i = 03), but rs1_data_o shows 0x00000000, the old value of x3 from before the load. The branch compares 0 against x0, finds them equal, and is taken, so the addi x10 at word 005 never executes and x10 ends at 0 instead of 1.</figcaption>
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #1 in SimVision. In the minimized test, the beq reads x3 as 0 instead of the 5 just loaded, so the branch is taken and x10 never gets set.</figcaption>
 </figure>
 
 **Bug 2**
 
 <figure style="margin:16px 0;">
   <img src="/images/riscv-bug2-random.png" alt="SimVision waveform of the random instance of bug 2" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #2 in SimVision. lw x5, 1853(x5) (core_isram_rdata 73D2A283) uses base x5 = 0xFFFFFFD7, visible as the store data FFFFFFD7 written by the next sw x6, since x6 = x5. The correct address is 0xFFFFFFD7 + 0x73D = 0x714, word 0x1C5. dsram_addr shows 0x185 (0x100 too low) and the load returns 0x438D9BB1 instead of 0x53F1FD17.</figcaption>
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #2 in SimVision. lw x5, 1853(x5) accesses word 0x185 instead of 0x1C5, 0x100 too low, so the wrong value gets loaded.</figcaption>
 </figure>
 
 <figure style="margin:16px 0;">
   <img src="/images/riscv-bug2-repro.png" alt="SimVision waveform of the reproduced instance of bug 2" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #2 in SimVision. lw x7, 1853(x5) (isram_rdata 73D2A383) with x5 = 0xFFFFFFD7 should access word 0x1C5 (address 0x714). At cursor, dsram_addr shows 0x185 (address 0x614, 0x100 too low), and the load returns 0xF6EB9242 instead of 0x10DF71B6. The low byte D7 + 3D = 0x114 carries out of bit 7, and that carry is missing from the address.</figcaption>
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #2 in SimVision. The minimized lw also lands 0x100 too low, since the carry out of bit 7 in the address is dropped.</figcaption>
 </figure>
 
 **Bug 3**
 
 <figure style="margin:16px 0;">
   <img src="/images/riscv-bug3-random.png" alt="SimVision waveform of the random instance of bug 3" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #3 in SimVision. sw x10, 880(x25) stores 0 to address 0x370 (dsram_addr 0DC). The next instruction, lw x2, 432(x29), reads address 0x1B0 (dsram_addr 06C), and memory correctly returns 0x27B50E3E on dsram_rdata. The following addi x1, x2, 1795 shows 1C0 on dsram_addr (x1 = 0x703), meaning it used x2 = 0 instead of 0x27B50E3E. The correct result on dsram_addr should be 150. The directed test bug3_E_nonzero_store shows that the 0 comes from the preceding store's data instead.</figcaption>
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #3 in SimVision. The lw right after a sw gets the store's data (0) instead of what memory returned, so the next addi gives the wrong x1.</figcaption>
 </figure>
 
 <figure style="margin:16px 0;">
   <img src="/images/riscv-bug3-repro.png" alt="SimVision waveform of the reproduced instance of bug 3" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #3 in SimVision. sw x1, 880(x25) stores 0xFFFFFD69 to address 0x370 (dsram_addr 0DC). The next instruction, lw x2, 432(x29), reads address 0x1B0 (dsram_addr 06C), and memory correctly returns 0x15C4DB6B on dsram_rdata. But x2 receives 0xFFFFFD69, the store's data, so the following addi x1, x2, 1795 computes 0x46C (11B on dsram_addr) instead of 0x15C4E26E (09B). The store and load addresses differ but match in their low 6 bits.</figcaption>
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #3 in SimVision. In the minimized test, x2 gets the sw's data 0xFFFFFD69 instead of the loaded value, since both addresses match in their low 6 bits.</figcaption>
 </figure>
 
 ### Physical Design
