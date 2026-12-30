@@ -2909,7 +2909,15 @@ endmodule: cpu_tb_top</code></pre>
 <details>
 <summary>Test Plan</summary>
 <div class="code-description">
-  <strong>Approach:</strong> The test plan was way too long to fit here, so it has its own page: <a href="/riscv-test-plan" style="color:#58a6ff;">RISC-V CPU Test Plan</a>. It covers the 11 directed functional tests with their programs, expected results, and logs, the constraints used for the random testing, the two assertions and proof that they can fire, and the three bugs I found and minimized in the encrypted CPU bug hunt.
+  <strong>Approach:</strong> The purpose of the test plan was to highlight the key functionality of the CPU and prove that each part of it actually works, not just that a program finished. I wrote the whole test plan myself, and it's split into four parts, the functional tests, the constrained random tests, the assertions, and the encrypted CPU bug hunt. It was way too long to fit here, so it has its own page: <a href="/riscv-test-plan" style="color:#58a6ff;">RISC-V CPU Test Plan</a>.
+  <br><br>
+  The functional tests are directed tests, where each one targets one small piece of the CPU so if it fails I know exactly where to look. There's 11 of them, covering addi with positive and negative immediates, add and sub, sll and srl including edge cases like shifting by 0, 31, and 32, lw and sw to the same and different addresses, beq both taken and not taken plus a backwards loop, writes to x0 getting ignored, and ebreak halting the core. Each test lists the starting state, the program, the expected registers and memory, the pass criteria, and the scoreboard log showing it passed.
+  <br><br>
+  The random tests are there to catch the stuff I wouldn't think to write a directed test for. The constraints from the sequence item and xbar item keep every random program legal, so the opcodes are supported, addresses stay aligned and inside memory, and branches only go forward so the program always reaches the ebreak, while still biasing toward things like x0, taken branches, and corner case data values. Every seed runs 20 random programs of 1 to 30 instructions, and the scoreboard checks each one against the reference model.
+  <br><br>
+  The assertions check timing rules every cycle instead of only at the end of a test. NO_WRITEBACK_DURING_STALL makes sure the register file never gets written while the core is stalled waiting on memory, and X0_NEVER_WRITTEN makes sure x0 always reads as 0. To prove they actually work, I temporarily forced each violation in the testbench and showed the assertion fire, then removed it and showed the test passing again.
+  <br><br>
+  Lastly, the bug hunt is where all of this paid off. Running random seeds on an encrypted CPU found three bugs, a beq right after a lw using the register's old value, the load/store address dropping the carry out of bit 7, and a lw right after a sw returning the store data. For each one I recorded the seed, compared expected vs actual to find the first wrong instruction, then minimized it down to a few instructions that still caused the failure.
 </div>
 </details>
 
