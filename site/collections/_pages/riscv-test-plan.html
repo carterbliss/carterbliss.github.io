@@ -1,0 +1,953 @@
+---
+title: RISC-V CPU Test Plan
+subtitle: Silicon Jackets - DV Onboarding Test Plan
+layout: testplan
+---
+{% raw %}
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/verilog.min.js"></script>
+
+<style>
+.tp { color: #c9d1d9; font-size: 15px; line-height: 1.65; }
+.tp a { color: #58a6ff; }
+.tp h2 { margin: 48px 0 16px; padding-bottom: 8px; border-bottom: 1px solid #30363d; color: #e6edf3; }
+.tp h3 { margin: 28px 0 12px; color: #e6edf3; font-size: 18px; }
+.tp h4 { margin: 20px 0 8px; color: #8b949e; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; }
+.tp p { margin: 0 0 12px; }
+.tp code { font-size: 13px; }
+.tp :not(pre) > code { background: #161b22; border: 1px solid #30363d; border-radius: 4px; padding: 1px 5px; color: #e6edf3; }
+
+.tp-back { display: inline-block; margin-bottom: 20px; font-size: 14px; text-decoration: none; }
+
+.tp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 8px 0 28px; }
+.tp-stat { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px 18px; }
+.tp-stat .num { display: block; font-size: 28px; font-weight: 700; color: #e6edf3; line-height: 1.1; }
+.tp-stat .num.ok { color: #3fb950; }
+.tp-stat .num.bug { color: #f0883e; }
+.tp-stat .lbl { display: block; margin-top: 6px; font-size: 13px; color: #8b949e; }
+
+.tp-toc { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px 22px; margin-bottom: 12px; }
+.tp-toc strong { color: #e6edf3; }
+.tp-toc ol { margin: 8px 0 0; padding-left: 20px; }
+.tp-toc li { margin: 4px 0; }
+.tp-toc a { text-decoration: none; }
+
+.tp-table { display: block; max-width: 100%; overflow-x: auto; margin: 0 0 16px; border: 1px solid #30363d; border-radius: 8px; }
+.tp table { width: 100%; border-collapse: collapse; font-size: 14px; color: #c9d1d9; }
+.tp table th { background: #161b22; color: #e6edf3; font-size: 13px; font-weight: 600; text-align: left; padding: 10px 12px; border: none; border-bottom: 1px solid #30363d; white-space: nowrap; }
+.tp table td { padding: 9px 12px; border: none; border-bottom: 1px solid #21262d; vertical-align: top; font-size: 14px; }
+.tp table tr { background: #0d1117; }
+.tp table tr:nth-child(even) { background: #0f141b; }
+.tp table tr:last-child td { border-bottom: none; }
+
+.tp-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tp-badge.pass { background: rgba(63,185,80,0.15); color: #3fb950; border: 1px solid rgba(63,185,80,0.4); }
+.tp-badge.bug { background: rgba(240,136,62,0.15); color: #f0883e; border: 1px solid rgba(240,136,62,0.4); }
+.tp-badge.tag { background: rgba(88,166,255,0.12); color: #58a6ff; border: 1px solid rgba(88,166,255,0.35); }
+
+.tp details { border: 1px solid #30363d; border-radius: 8px; margin-bottom: 10px; background: #161b22; overflow: hidden; }
+.tp summary { padding: 13px 18px; font-size: 15px; font-weight: 600; color: #e6edf3; cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; user-select: none; }
+.tp summary::-webkit-details-marker { display: none; }
+.tp summary::before { content: '\25B6'; font-size: 11px; color: #58a6ff; transition: transform 0.2s ease; flex-shrink: 0; }
+.tp details[open] > summary::before { transform: rotate(90deg); }
+.tp details[open] > summary { border-bottom: 1px solid #30363d; }
+.tp summary .tp-name { font-family: monospace; color: #c9d1d9; font-weight: 500; }
+.tp summary .tp-badge { margin-left: auto; }
+.tp .tp-body { padding: 16px 20px; background: #0d1117; }
+.tp .tp-body > *:last-child { margin-bottom: 0; }
+
+.tp pre { margin: 0 0 16px !important; border: 1px solid #30363d; border-radius: 8px; overflow-x: auto; font-size: 13px !important; line-height: 1.55 !important; }
+.tp pre code.hljs { padding: 16px !important; background: #161b22; }
+.tp pre.tp-log { background: #010409; padding: 14px 16px; color: #8b949e; white-space: pre; }
+.tp pre.tp-log code { background: none; border: none; padding: 0; color: inherit; }
+
+.tp ul.tp-setup { margin: 0 0 12px; padding-left: 20px; }
+.tp ul.tp-setup li { margin: 3px 0; }
+.tp .tp-callout { border-left: 3px solid #58a6ff; background: #161b22; padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 0 0 16px; }
+.tp .tp-callout.bug { border-left-color: #f0883e; }
+.tp .tp-kv { display: grid; grid-template-columns: 200px 1fr; gap: 6px 16px; margin: 0 0 16px; }
+.tp .tp-kv dt { color: #8b949e; font-weight: 600; }
+.tp .tp-kv dd { margin: 0; }
+@media (max-width: 640px) { .tp .tp-kv { grid-template-columns: 1fr; } .tp .tp-kv dd { margin-bottom: 8px; } }
+</style>
+
+<div class="tp">
+
+<a class="tp-back" href="/project/riscv-cpu-core">&larr; Back to the RV32I RISC-V CPU Core project</a>
+
+<div class="tp-stats">
+  <div class="tp-stat"><span class="num ok">11/11</span><span class="lbl">Directed functional tests passing</span></div>
+  <div class="tp-stat"><span class="num">20</span><span class="lbl">Constrained-random programs per seed</span></div>
+  <div class="tp-stat"><span class="num">2</span><span class="lbl">SVA assertions, both proven to fire</span></div>
+  <div class="tp-stat"><span class="num bug">3</span><span class="lbl">Bugs found in the encrypted CPU</span></div>
+</div>
+
+<div class="tp-toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#doc-info">Document information</a></li>
+    <li><a href="#functional">Functional tests</a></li>
+    <li><a href="#random">Constrained-random tests</a></li>
+    <li><a href="#assertions">Assertions</a></li>
+    <li><a href="#bughunt">Encrypted CPU bug hunt</a></li>
+  </ol>
+</div>
+
+<!-- ===================== DOCUMENT INFO ===================== -->
+<h2 id="doc-info">Document information</h2>
+
+<div class="tp-table"><table>
+  <tr><th>Field</th><th>Value</th></tr>
+  <tr><td>Verification engineer</td><td>Carter Bliss</td></tr>
+  <tr><td>Plan revision</td><td>Final</td></tr>
+  <tr><td>Date</td><td>2026-10-05</td></tr>
+</table></div>
+
+<h3>Revision history</h3>
+<div class="tp-table"><table>
+  <tr><th>Revision</th><th>Date</th><th>Changes</th></tr>
+  <tr><td>Initial</td><td>2026-09-27</td><td>Initial planned tests</td></tr>
+  <tr><td>Final</td><td>2026-10-05</td><td>Tests, constraints, and assertions updated after debugging and coverage review</td></tr>
+</table></div>
+
+<!-- ===================== FUNCTIONAL TESTS ===================== -->
+<h2 id="functional">1. Functional tests</h2>
+
+<h3>Functional-test summary</h3>
+<div class="tp-table"><table>
+  <tr><th>Test ID</th><th>Test name</th><th>Functionality being tested</th><th>Expected result</th><th>Status</th></tr>
+  <tr><td>1.1</td><td><code>addi_full</code></td><td>addi with a positive/negative immediate</td><td>Correct sign add</td><td><span class="tp-badge pass">Passed</span></td></tr>
+  <tr><td>1.2</td><td><code>add_sub_full</code></td><td>add/sub with register format</td><td>Correct arithmetic achieved</td><td><span class="tp-badge pass">Passed</span></td></tr>
+  <tr><td>1.3</td><td><code>sll_srl_full</code></td><td>sll, srl for amount for rs2</td><td>Correct shift achieved, upper bits ignored</td><td><span class="tp-badge pass">Passed</span></td></tr>
+  <tr><td>1.4</td><td><code>lw_sw_both</code></td><td>Store then load for same address</td><td>Loaded matches stored value</td><td><span class="tp-badge pass">Passed</span></td></tr>
+  <tr><td>1.5</td><td><code>load_twice</code></td><td>Do lw at different addresses</td><td>Second load doesn't read previous data</td><td><span class="tp-badge pass">Passed</span></td></tr>
+  <tr><td>1.6</td><td><code>beq_taken</code></td><td>Branch taken when rs1==rs2</td><td>PC jumps to target and skipped instr not executed</td><td><span class="tp-badge pass">Passed</span></td></tr>
+  <tr><td>1.7</td><td><code>beq_not_taken</code></td><td>Branch not taken when rs1!=rs2</td><td>PC proceeds normally</td><td><span class="tp-badge pass">Passed</span></td></tr>
+  <tr><td>1.8</td><td><code>write_protect</code></td><td>Any instruction targeting rd = x0</td><td>x0 reads 0 after</td><td><span class="tp-badge pass">Passed</span></td></tr>
+  <tr><td>1.9</td><td><code>ebreak_halt</code></td><td>ebreak halts the core</td><td>halted_o asserted</td><td><span class="tp-badge pass">Passed</span></td></tr>
+  <tr><td>1.10</td><td><code>store_then_load</code></td><td>sw then lw to same address</td><td>Correct data</td><td><span class="tp-badge pass">Passed</span></td></tr>
+  <tr><td>1.11</td><td><code>beq_backward_loop</code></td><td>beq works with negative offset</td><td>Correct data</td><td><span class="tp-badge pass">Passed</span></td></tr>
+</table></div>
+
+<h3>Functional-test details</h3>
+
+<!-- 1.1 -->
+<details>
+<summary>1.1 <span class="tp-name">addi_full</span><span class="tp-badge pass">Passed</span></summary>
+<div class="tp-body">
+<p><strong>Functionality:</strong> Verify addi can add both positive and negative 12-bit immediate to rs1</p>
+<h4>Initial state</h4>
+<ul class="tp-setup">
+  <li>Registers: reset state</li>
+  <li>Data memory: none</li>
+  <li>Other setup: assert reset for 1 cycle, then release.</li>
+</ul>
+<h4>Program</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(5)),  // x1 = 5
+  asm_instr(.op(OP_ADDI), .rd(2), .rs1(1), .imm(-2)), // x2 = 3
+  EBREAK_WORD
+};</code></pre>
+<h4>Expected result</h4>
+<div class="tp-table"><table>
+  <tr><th>Register or memory word</th><th>Expected value</th><th>Calculation or explanation</th></tr>
+  <tr><td><code>x1</code></td><td><code>32'h00000005</code></td><td>0+5</td></tr>
+  <tr><td><code>x2</code></td><td><code>32'h00000003</code></td><td>5-2</td></tr>
+</table></div>
+<p><strong>Pass criteria:</strong> x1 and x2 match the expected values above</p>
+<p><strong>Final result:</strong> Pass</p>
+<pre class="tp-log"><code>     85355 SB: CPU_START - ref model predicts halt=1 after 2 instr (timed_out=0)
+     85385 Mon: cpu_halted_o asserted
+     85385 SB: CPU halted cleanly, 0 store(s) observed, 81 check(s) passed so far
+     85425 SB: External read register x1, Expected 0x00000005, Matches Actual 0x00000005
+     85445 SB: External read register x2, Expected 0x00000003, Matches Actual 0x00000003</code></pre>
+</div>
+</details>
+
+<!-- 1.2 -->
+<details>
+<summary>1.2 <span class="tp-name">add_sub_full</span><span class="tp-badge pass">Passed</span></summary>
+<div class="tp-body">
+<p><strong>Functionality:</strong> Verify add/sub can correctly do arithmetic in register format and generate operand</p>
+<h4>Initial state</h4>
+<ul class="tp-setup">
+  <li>Registers: reset state</li>
+  <li>Data memory: none</li>
+  <li>Other setup: assert reset for 1 cycle, then release.</li>
+</ul>
+<h4>Program</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(5)),
+  asm_instr(.op(OP_ADDI), .rd(2), .rs1(0), .imm(3)),
+  asm_instr(.op(OP_ADD),  .rd(3), .rs1(1), .rs2(2)),
+  asm_instr(.op(OP_SUB),  .rd(4), .rs1(1), .rs2(2)),
+  EBREAK_WORD
+};</code></pre>
+<h4>Expected result</h4>
+<div class="tp-table"><table>
+  <tr><th>Register or memory word</th><th>Expected value</th><th>Calculation or explanation</th></tr>
+  <tr><td><code>x3</code></td><td><code>32'h00000008</code></td><td>5+3</td></tr>
+  <tr><td><code>x4</code></td><td><code>32'h00000002</code></td><td>5-3</td></tr>
+</table></div>
+<p><strong>Pass criteria:</strong> x3 and x4 match correct operand</p>
+<p><strong>Final result:</strong> Pass</p>
+<pre class="tp-log"><code>     86735 SB: CPU_START - ref model predicts halt=1 after 4 instr (timed_out=0)
+     86785 Mon: cpu_halted_o asserted
+     86785 SB: CPU halted cleanly, 0 store(s) observed, 129 check(s) passed so far
+     86825 SB: External read register x1, Expected 0x00000005, Matches Actual 0x00000005
+     86845 SB: External read register x2, Expected 0x00000003, Matches Actual 0x00000003
+     86865 SB: External read register x3, Expected 0x00000008, Matches Actual 0x00000008
+     86885 SB: External read register x4, Expected 0x00000002, Matches Actual 0x00000002</code></pre>
+</div>
+</details>
+
+<!-- 1.3 -->
+<details>
+<summary>1.3 <span class="tp-name">sll_srl_full</span><span class="tp-badge pass">Passed</span></summary>
+<div class="tp-body">
+<p><strong>Functionality:</strong> Verify that shift for rs2 is correct, into rd</p>
+<h4>Initial state</h4>
+<ul class="tp-setup">
+  <li>Registers: reset state</li>
+  <li>Data memory: none</li>
+  <li>Other setup: assert reset for 1 cycle, then release.</li>
+</ul>
+<h4>Program</h4>
+<pre><code class="language-verilog">prog = '{
+    asm_instr(.op(OP_ADDI), .rd(1),  .rs1(0),  .imm(1)),     // x1 = 1
+    asm_instr(.op(OP_ADDI), .rd(2),  .rs1(0),  .imm(4)),     // x2 = 4
+    asm_instr(.op(OP_ADDI), .rd(3),  .rs1(0),  .imm(256)),   // x3 = 0x100
+    asm_instr(.op(OP_SLL),  .rd(4),  .rs1(1),  .rs2(2)),     // x4 = 1 &lt;&lt; 4 = 0x10
+    asm_instr(.op(OP_SRL),  .rd(5),  .rs1(3),  .rs2(2)),     // x5 = 0x100 &gt;&gt; 4 = 0x10
+    // shift by 0
+    asm_instr(.op(OP_SLL),  .rd(6),  .rs1(1),  .rs2(0)),     // x6 = 1 &lt;&lt; 0 = 1
+    // shift by 31 (max legal amount)
+    asm_instr(.op(OP_ADDI), .rd(7),  .rs1(0),  .imm(31)),    // x7 = 31
+    asm_instr(.op(OP_SLL),  .rd(8),  .rs1(1),  .rs2(7)),     // x8 = 1 &lt;&lt; 31 = 0x80000000
+    asm_instr(.op(OP_SRL),  .rd(9),  .rs1(8),  .rs2(7)),     // x9 = 0x80000000 &gt;&gt; 31 = 1
+    // shift by 32 -&gt; only rs2[4:0] used -&gt; amount 0
+    asm_instr(.op(OP_ADDI), .rd(10), .rs1(0),  .imm(32)),    // x10 = 32
+    asm_instr(.op(OP_SLL),  .rd(11), .rs1(1),  .rs2(10)),    // x11 = 1 &lt;&lt; (32&amp;31=0) = 1
+    asm_instr(.op(OP_SRL),  .rd(12), .rs1(8),  .rs2(10)),    // x12 = 0x80000000 &gt;&gt; 0 = 0x80000000
+    // shift by 33 -&gt; amount 1
+    asm_instr(.op(OP_ADDI), .rd(13), .rs1(0),  .imm(33)),    // x13 = 33
+    asm_instr(.op(OP_SLL),  .rd(14), .rs1(1),  .rs2(13)),    // x14 = 1 &lt;&lt; (33&amp;31=1) = 2
+    asm_instr(.op(OP_SRL),  .rd(15), .rs1(8),  .rs2(13)),    // x15 = 0x80000000 &gt;&gt; 1 = 0x40000000
+    // srl with MSB set: must be logical (zero fill), not arithmetic
+    asm_instr(.op(OP_SRL),  .rd(16), .rs1(8),  .rs2(2)),     // x16 = 0x80000000 &gt;&gt; 4 = 0x08000000
+    asm_instr(.op(OP_ADDI), .rd(17), .rs1(0),  .imm(-1)),    // x17 = 0xFFFFFFFF
+    asm_instr(.op(OP_SRL),  .rd(18), .rs1(17), .rs2(2)),     // x18 = 0xFFFFFFFF &gt;&gt; 4 = 0x0FFFFFFF
+    asm_instr(.op(OP_SRL),  .rd(19), .rs1(17), .rs2(0)),     // x19 = 0xFFFFFFFF &gt;&gt; 0 = 0xFFFFFFFF
+    asm_instr(.op(OP_SLL),  .rd(20), .rs1(17), .rs2(7)),     // x20 = 0xFFFFFFFF &lt;&lt; 31 = 0x80000000
+    EBREAK_WORD
+};</code></pre>
+<h4>Expected result</h4>
+<div class="tp-table"><table>
+  <tr><th>Register or memory word</th><th>Expected value</th><th>Calculation or explanation</th></tr>
+  <tr><td><code>x1</code></td><td><code>32'h00000001</code></td><td>setup</td></tr>
+  <tr><td><code>x2</code></td><td><code>32'h00000004</code></td><td>setup</td></tr>
+  <tr><td><code>x3</code></td><td><code>32'h00000100</code></td><td>setup</td></tr>
+  <tr><td><code>x4</code></td><td><code>32'h00000010</code></td><td>1&lt;&lt;4 = 16</td></tr>
+  <tr><td><code>x5</code></td><td><code>32'h00000010</code></td><td>256 &gt;&gt; 4 = 16</td></tr>
+</table></div>
+<p><strong>Pass criteria:</strong> x4 and x5 match correct shift value</p>
+<p><strong>Final result:</strong> Pass</p>
+<pre class="tp-log"><code>     88455 SB: CPU_START - ref model predicts halt=1 after 20 instr (timed_out=0)
+     88665 Mon: cpu_halted_o asserted
+     88665 SB: CPU halted cleanly, 0 store(s) observed, 177 check(s) passed so far
+     88705 SB: External read register x1, Expected 0x00000001, Matches Actual 0x00000001
+     88725 SB: External read register x2, Expected 0x00000004, Matches Actual 0x00000004
+     88745 SB: External read register x3, Expected 0x00000100, Matches Actual 0x00000100
+     88765 SB: External read register x4, Expected 0x00000010, Matches Actual 0x00000010
+     88785 SB: External read register x5, Expected 0x00000010, Matches Actual 0x00000010
+     88805 SB: External read register x6, Expected 0x00000001, Matches Actual 0x00000001
+     88825 SB: External read register x7, Expected 0x0000001f, Matches Actual 0x0000001f
+     88845 SB: External read register x8, Expected 0x80000000, Matches Actual 0x80000000
+     88865 SB: External read register x9, Expected 0x00000001, Matches Actual 0x00000001
+     88885 SB: External read register x10, Expected 0x00000020, Matches Actual 0x00000020
+     88905 SB: External read register x11, Expected 0x00000001, Matches Actual 0x00000001
+     88925 SB: External read register x12, Expected 0x80000000, Matches Actual 0x80000000
+     88945 SB: External read register x13, Expected 0x00000021, Matches Actual 0x00000021
+     88965 SB: External read register x14, Expected 0x00000002, Matches Actual 0x00000002
+     88985 SB: External read register x15, Expected 0x40000000, Matches Actual 0x40000000
+     89005 SB: External read register x16, Expected 0x08000000, Matches Actual 0x08000000
+     89025 SB: External read register x17, Expected 0xffffffff, Matches Actual 0xffffffff
+     89045 SB: External read register x18, Expected 0x0fffffff, Matches Actual 0x0fffffff
+     89065 SB: External read register x19, Expected 0xffffffff, Matches Actual 0xffffffff
+     89085 SB: External read register x20, Expected 0x80000000, Matches Actual 0x80000000</code></pre>
+</div>
+</details>
+
+<!-- 1.4 -->
+<details>
+<summary>1.4 <span class="tp-name">lw_sw_both</span><span class="tp-badge pass">Passed</span></summary>
+<div class="tp-body">
+<p><strong>Functionality:</strong> Store then load the value for the same address</p>
+<h4>Initial state</h4>
+<ul class="tp-setup">
+  <li>Registers: reset state</li>
+  <li>Data memory: none (assigning later)</li>
+  <li>Other setup: assert reset for 1 cycle, then release.</li>
+</ul>
+<h4>Program</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(100)),  // x1 = 100
+  asm_instr(.op(OP_SW),   .rs1(0), .rs2(1), .imm(0)),   // dmem[0] = x1
+  asm_instr(.op(OP_LW),   .rd(2), .rs1(0), .imm(0)),    // x2 = dmem[0]
+  EBREAK_WORD
+};</code></pre>
+<h4>Expected result</h4>
+<div class="tp-table"><table>
+  <tr><th>Register or memory word</th><th>Expected value</th><th>Calculation or explanation</th></tr>
+  <tr><td><code>x1</code></td><td><code>32'h00000064</code></td><td>value from x1</td></tr>
+  <tr><td><code>x2</code></td><td><code>32'h00000064</code></td><td>read from lw from dmem[0]</td></tr>
+  <tr><td><code>dmem[0]</code></td><td><code>32'h00000064</code></td><td>stored from x1 into dmem[0]</td></tr>
+</table></div>
+<p><strong>Pass criteria:</strong> x2 and dmem[0] match x1 assigned value</p>
+<p><strong>Final result:</strong> Pass</p>
+<pre class="tp-log"><code>     89545 SB: CPU_START - ref model predicts halt=1 after 3 instr (timed_out=0)
+     89585 SB: CPU store dmem[0x000] &lt;= 0x00000064 matches prediction
+     89585 SB: CPU load dmem[0x000] = 0x00000064 matches prediction
+     89595 Mon: cpu_halted_o asserted
+     89595 SB: CPU halted cleanly, 1 store(s) observed, 227 check(s) passed so far
+     89635 SB: External read register x1, Expected 0x00000064, Matches Actual 0x00000064
+     89655 SB: External read register x2, Expected 0x00000064, Matches Actual 0x00000064
+     90285 SB: External read dmem[0x000], Expected 0x00000064, Matches Actual 0x00000064</code></pre>
+</div>
+</details>
+
+<!-- 1.5 -->
+<details>
+<summary>1.5 <span class="tp-name">load_twice</span><span class="tp-badge pass">Passed</span></summary>
+<div class="tp-body">
+<p><strong>Functionality:</strong> Verify lw at different addresses doesn't read previous data</p>
+<h4>Initial state</h4>
+<ul class="tp-setup">
+  <li>Registers: reset state</li>
+  <li>Data memory: dmem[0] = 0xCAFEF00D, dmem[1] = 0x000000AA</li>
+  <li>Other setup: assert reset for 1 cycle, then release.</li>
+</ul>
+<h4>Program</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_LW), .rd(1), .rs1(0), .imm(0)),   // x1 = dmem[0]
+  asm_instr(.op(OP_LW), .rd(2), .rs1(0), .imm(4)),   // x2 = dmem[1]
+  EBREAK_WORD
+};</code></pre>
+<h4>Expected result</h4>
+<div class="tp-table"><table>
+  <tr><th>Register or memory word</th><th>Expected value</th><th>Calculation or explanation</th></tr>
+  <tr><td><code>x1</code></td><td><code>32'hCAFEF00D</code></td><td>dmem[0] assigned value</td></tr>
+  <tr><td><code>x2</code></td><td><code>32'h000000AA</code></td><td>dmem[1] assigned value</td></tr>
+</table></div>
+<p><strong>Pass criteria:</strong> x1 and x2 match the dmem[0] and dmem[1] values</p>
+<p><strong>Final result:</strong> Pass</p>
+<pre class="tp-log"><code>    131975 SB: CPU_START - ref model predicts halt=1 after 2 instr (timed_out=0)
+    131995 SB: CPU load dmem[0x000] = 0xcafef00d matches prediction
+    132015 SB: CPU load dmem[0x001] = 0x000000aa matches prediction
+    132025 Mon: cpu_halted_o asserted
+    132025 SB: CPU halted cleanly, 0 store(s) observed, 277 check(s) passed so far
+    132065 SB: External read register x1, Expected 0xcafef00d, Matches Actual 0xcafef00d
+    132085 SB: External read register x2, Expected 0x000000aa, Matches Actual 0x000000aa
+    132715 SB: External read dmem[0x000], Expected 0xcafef00d, Matches Actual 0xcafef00d
+    132745 SB: External read dmem[0x001], Expected 0x000000aa, Matches Actual 0x000000aa</code></pre>
+</div>
+</details>
+
+<!-- 1.6 -->
+<details>
+<summary>1.6 <span class="tp-name">beq_taken</span><span class="tp-badge pass">Passed</span></summary>
+<div class="tp-body">
+<p><strong>Functionality:</strong> Verify beq gets taken and the PC jumps to that offset</p>
+<h4>Initial state</h4>
+<ul class="tp-setup">
+  <li>Registers: reset state</li>
+  <li>Data memory: none</li>
+  <li>Other setup: assert reset for 1 cycle, then release.</li>
+</ul>
+<h4>Program</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(7)),    // x1 = 7
+  asm_instr(.op(OP_BEQ),  .rs1(1), .rs2(0), .imm(8)),   // branch NOT taken (7 != 0)
+  asm_instr(.op(OP_ADDI), .rd(2), .rs1(0), .imm(99)),   // x2 = 99 (should execute, since branch above is not taken)
+  asm_instr(.op(OP_ADDI), .rd(5), .rs1(0), .imm(1)),    // x5 = 1
+  asm_instr(.op(OP_BEQ),  .rs1(5), .rs2(5), .imm(8)),   // x5==x5, branch taken, skip next
+  asm_instr(.op(OP_ADDI), .rd(3), .rs1(0), .imm(55)),   // x3 = 55 (should be skipped)
+  asm_instr(.op(OP_ADDI), .rd(4), .rs1(0), .imm(1)),    // x4 = 1 (landing point after taken branch)
+  EBREAK_WORD
+};</code></pre>
+<h4>Expected result</h4>
+<div class="tp-table"><table>
+  <tr><th>Register or memory word</th><th>Expected value</th><th>Calculation or explanation</th></tr>
+  <tr><td><code>x2</code></td><td><code>32'h00000063</code></td><td>branch not taken</td></tr>
+  <tr><td><code>x3</code></td><td><code>32'h00000000</code></td><td>remains at reset value, instr skipped</td></tr>
+  <tr><td><code>x4</code></td><td><code>32'h00000001</code></td><td>confirms execution landed here after taken branch</td></tr>
+</table></div>
+<p><strong>Pass criteria:</strong> x3 stays 0, x4 matches value above</p>
+<p><strong>Final result:</strong> Pass</p>
+<pre class="tp-log"><code>    133435 SB: CPU_START - ref model predicts halt=1 after 6 instr (timed_out=0)
+    133505 Mon: cpu_halted_o asserted
+    133505 SB: CPU halted cleanly, 0 store(s) observed, 325 check(s) passed so far
+    133545 SB: External read register x1, Expected 0x00000007, Matches Actual 0x00000007
+    133565 SB: External read register x2, Expected 0x00000063, Matches Actual 0x00000063
+    133585 SB: External read register x3, Expected 0x00000000, Matches Actual 0x00000000
+    133605 SB: External read register x4, Expected 0x00000001, Matches Actual 0x00000001
+    133625 SB: External read register x5, Expected 0x00000001, Matches Actual 0x00000001</code></pre>
+</div>
+</details>
+
+<!-- 1.7 -->
+<details>
+<summary>1.7 <span class="tp-name">beq_not_taken</span><span class="tp-badge pass">Passed</span></summary>
+<div class="tp-body">
+<p><strong>Functionality:</strong> Verify beq not taken and execution stays</p>
+<h4>Initial state</h4>
+<ul class="tp-setup">
+  <li>Registers: reset state</li>
+  <li>Data memory: none</li>
+  <li>Other setup: assert reset for 1 cycle, then release.</li>
+</ul>
+<h4>Program</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(5)),   // x1 = 5
+  asm_instr(.op(OP_ADDI), .rd(2), .rs1(0), .imm(9)),   // x2 = 9
+  asm_instr(.op(OP_BEQ),  .rs1(1), .rs2(2), .imm(8)),  // 5 != 9, branch NOT taken
+  asm_instr(.op(OP_ADDI), .rd(3), .rs1(0), .imm(42)),  // x3 = 42 must execute
+  EBREAK_WORD
+};</code></pre>
+<h4>Expected result</h4>
+<div class="tp-table"><table>
+  <tr><th>Register or memory word</th><th>Expected value</th><th>Calculation or explanation</th></tr>
+  <tr><td><code>x3</code></td><td><code>32'h0000002A</code></td><td>proves fall-through execution happened</td></tr>
+</table></div>
+<p><strong>Pass criteria:</strong> x3 matches value</p>
+<p><strong>Final result:</strong> Pass</p>
+<pre class="tp-log"><code>    134855 SB: CPU_START - ref model predicts halt=1 after 4 instr (timed_out=0)
+    134905 Mon: cpu_halted_o asserted
+    134905 SB: CPU halted cleanly, 0 store(s) observed, 373 check(s) passed so far
+    134945 SB: External read register x1, Expected 0x00000005, Matches Actual 0x00000005
+    134965 SB: External read register x2, Expected 0x00000009, Matches Actual 0x00000009
+    134985 SB: External read register x3, Expected 0x0000002a, Matches Actual 0x0000002a</code></pre>
+</div>
+</details>
+
+<!-- 1.8 -->
+<details>
+<summary>1.8 <span class="tp-name">write_protect</span><span class="tp-badge pass">Passed</span></summary>
+<div class="tp-body">
+<p><strong>Functionality:</strong> Verify instruction attempting to write to x0 has no effect</p>
+<h4>Initial state</h4>
+<ul class="tp-setup">
+  <li>Registers: reset state</li>
+  <li>Data memory: none</li>
+  <li>Other setup: assert reset for 1 cycle, then release.</li>
+</ul>
+<h4>Program</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(0), .rs1(0), .imm(123)),  // x0 = 123 should be ignored
+  asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(5)),
+  asm_instr(.op(OP_ADD),  .rd(0), .rs1(1), .rs2(1)),    // x0 = 10 (should be ignored)
+  EBREAK_WORD
+};</code></pre>
+<h4>Expected result</h4>
+<div class="tp-table"><table>
+  <tr><th>Register or memory word</th><th>Expected value</th><th>Calculation or explanation</th></tr>
+  <tr><td><code>x0</code></td><td><code>32'h00000000</code></td><td>must stay 0 despite attempts to write</td></tr>
+</table></div>
+<p><strong>Pass criteria:</strong> x0 stays 0</p>
+<p><strong>Final result:</strong> Pass</p>
+<pre class="tp-log"><code>    136235 SB: CPU_START - ref model predicts halt=1 after 3 instr (timed_out=0)
+    136275 Mon: cpu_halted_o asserted
+    136275 SB: CPU halted cleanly, 0 store(s) observed, 421 check(s) passed so far
+    136295 SB: External read register x0, Expected 0x00000000, Matches Actual 0x00000000
+    136315 SB: External read register x1, Expected 0x00000005, Matches Actual 0x00000005</code></pre>
+</div>
+</details>
+
+<!-- 1.9 -->
+<details>
+<summary>1.9 <span class="tp-name">ebreak_halt</span><span class="tp-badge pass">Passed</span></summary>
+<div class="tp-body">
+<p><strong>Functionality:</strong> Verify ebreak correctly halts the core</p>
+<h4>Initial state</h4>
+<ul class="tp-setup">
+  <li>Registers: reset state</li>
+  <li>Data memory: none</li>
+  <li>Other setup: assert reset for 1 cycle, then release and run several cycles to pass halt point</li>
+</ul>
+<h4>Program</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(1)),
+  EBREAK_WORD
+};</code></pre>
+<h4>Expected result</h4>
+<div class="tp-table"><table>
+  <tr><th>Register or memory word</th><th>Expected value</th><th>Calculation or explanation</th></tr>
+  <tr><td><code>halted_o</code></td><td><code>1'b1</code></td><td>asserted cycle after ebreak executes and remains 1 for all subsequent cycles</td></tr>
+</table></div>
+<p><strong>Pass criteria:</strong> halted_o becomes 1 and doesn't return to 0 without a reset input.</p>
+<p><strong>Final result:</strong> Pass</p>
+<pre class="tp-log"><code>    137565 SB: CPU_START - ref model predicts halt=1 after 1 instr (timed_out=0)
+    137585 Mon: cpu_halted_o asserted
+    137585 SB: CPU halted cleanly, 0 store(s) observed, 469 check(s) passed so far
+    137625 SB: External read register x1, Expected 0x00000001, Matches Actual 0x00000001</code></pre>
+</div>
+</details>
+
+<!-- 1.10 -->
+<details>
+<summary>1.10 <span class="tp-name">store_then_load</span><span class="tp-badge pass">Passed</span></summary>
+<div class="tp-body">
+<p><strong>Functionality:</strong> Verify that a lw after a sw correctly reflects the just-written value</p>
+<h4>Initial state</h4>
+<ul class="tp-setup">
+  <li>Registers: reset state</li>
+  <li>Data memory: none</li>
+  <li>Other setup: assert reset for 1 cycle, then release.</li>
+</ul>
+<h4>Program</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(32)),   // x1 = base address
+  asm_instr(.op(OP_ADDI), .rd(2), .rs1(0), .imm(777)),  // x2 = value to store
+  asm_instr(.op(OP_SW),   .rs1(1), .rs2(2), .imm(12)),  // dmem[(32+12)/4] = dmem[0x00b] &lt;- 777
+  asm_instr(.op(OP_ADDI), .rd(3), .rs1(0), .imm(55)),   // filler, unrelated register
+  asm_instr(.op(OP_LW),   .rd(4), .rs1(1), .imm(12)),   // x4 &lt;- dmem[0x00b], same base+offset
+  EBREAK_WORD
+};</code></pre>
+<h4>Expected result</h4>
+<div class="tp-table"><table>
+  <tr><th>Register or memory word</th><th>Expected value</th><th>Calculation or explanation</th></tr>
+  <tr><td><code>x1</code></td><td><code>32'h00000020</code></td><td>base address, x0 + 32</td></tr>
+  <tr><td><code>x2</code></td><td><code>32'h00000309</code></td><td>value to store, x0 + 777</td></tr>
+  <tr><td><code>dmem[0x00b]</code></td><td><code>32'h00000309</code></td><td>stored from x2 at (32+12)/4</td></tr>
+  <tr><td><code>x4</code></td><td><code>32'h00000309</code></td><td>lw from the same address right after the store returns the value just written</td></tr>
+</table></div>
+<p><strong>Pass criteria:</strong> the core halts on ebreak within the timeout after 5 instructions; x2 == x4 == dmem[0x00b] == 0x309; x3 == 0x37; x0 stays 0.</p>
+<p><strong>Final result:</strong> Pass</p>
+<pre class="tp-log"><code>    138955 SB: CPU_START - ref model predicts halt=1 after 5 instr (timed_out=0)
+    138995 SB: CPU store dmem[0x00b] &lt;= 0x00000309 matches prediction
+    139025 SB: CPU load dmem[0x00b] = 0x00000309 matches prediction
+    139035 Mon: cpu_halted_o asserted
+    139035 SB: CPU halted cleanly, 1 store(s) observed, 519 check(s) passed so far
+    139075 SB: External read register x1, Expected 0x00000020, Matches Actual 0x00000020
+    139095 SB: External read register x2, Expected 0x00000309, Matches Actual 0x00000309
+    139115 SB: External read register x3, Expected 0x00000037, Matches Actual 0x00000037
+    139135 SB: External read register x4, Expected 0x00000309, Matches Actual 0x00000309
+    140055 SB: External read dmem[0x00b], Expected 0x00000309, Matches Actual 0x00000309</code></pre>
+</div>
+</details>
+
+<!-- 1.11 -->
+<details>
+<summary>1.11 <span class="tp-name">beq_backward_loop</span><span class="tp-badge pass">Passed</span></summary>
+<div class="tp-body">
+<p><strong>Functionality:</strong> Verify that a beq correctly functions with a negative offset</p>
+<h4>Initial state</h4>
+<ul class="tp-setup">
+  <li>Registers: reset state</li>
+  <li>Data memory: none</li>
+  <li>Other setup: assert reset for 1 cycle, then release.</li>
+</ul>
+<h4>Program</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(3)),    // idx0: x1 = 3 (counter)
+  asm_instr(.op(OP_ADDI), .rd(2), .rs1(0), .imm(1)),    // idx1: x2 = 1 for decrement
+  asm_instr(.op(OP_SUB),  .rd(1), .rs1(1), .rs2(2)),    // idx2: loop top: x1 -= x2
+  asm_instr(.op(OP_BEQ),  .rs1(1), .rs2(0), .imm(8)),   // idx3: if x1==0, forward to idx5 (exit)
+  asm_instr(.op(OP_BEQ),  .rs1(0), .rs2(0), .imm(-8)),  // idx4: unconditional, backward to idx2
+  asm_instr(.op(OP_ADDI), .rd(3), .rs1(0), .imm(99)),   // idx5: only reached after the loop exits
+  EBREAK_WORD
+};</code></pre>
+<h4>Expected result</h4>
+<div class="tp-table"><table>
+  <tr><th>Register or memory word</th><th>Expected value</th><th>Calculation or explanation</th></tr>
+  <tr><td><code>x1</code></td><td><code>32'h00000000</code></td><td>0 after three passes through</td></tr>
+  <tr><td><code>x2</code></td><td><code>32'h00000001</code></td><td>Decrement step</td></tr>
+  <tr><td><code>x3</code></td><td><code>32'h00000063</code></td><td>written by idx5</td></tr>
+</table></div>
+<p><strong>Pass criteria:</strong> the core halts on ebreak within the timeout after 11 instructions. x1 == 0, x2 == 1, x3 == 0x63.</p>
+<p><strong>Final result:</strong> Pass</p>
+<pre class="tp-log"><code>    140425 SB: CPU_START - ref model predicts halt=1 after 11 instr (timed_out=0)
+    140545 Mon: cpu_halted_o asserted
+    140545 SB: CPU halted cleanly, 0 store(s) observed, 567 check(s) passed so far
+    140585 SB: External read register x1, Expected 0x00000000, Matches Actual 0x00000000
+    140605 SB: External read register x2, Expected 0x00000001, Matches Actual 0x00000001
+    140625 SB: External read register x3, Expected 0x00000063, Matches Actual 0x00000063</code></pre>
+</div>
+</details>
+
+<!-- ===================== RANDOM ===================== -->
+<h2 id="random">2. Constrained-random tests</h2>
+
+<h3>Instruction constraints</h3>
+<div class="tp-table"><table>
+  <tr><th>Constraint</th><th>Type</th><th>Behavior and purpose</th><th>Final implementation summary</th></tr>
+  <tr><td><code>c_opcode</code></td><td><span class="tp-badge tag">Provided</span></td><td>Restricts opcode to instruction set</td><td>Confirm it excludes any unimplemented opcodes in RTL</td></tr>
+  <tr><td><code>c_reg_bias</code></td><td><span class="tp-badge tag">Provided</span></td><td>Weights register selection to increase odds of read-after-write hazards</td><td>No member change</td></tr>
+  <tr><td><code>c_imm_range</code></td><td><span class="tp-badge tag">Partial</span></td><td>Bounds immediate to range that stays within legal limit</td><td><code>imm inside {[-2048:2047]}</code> for I/S type, <code>{[-4096:4095]}</code> for B type</td></tr>
+  <tr><td><code>c_mem_align</code></td><td><span class="tp-badge tag">Open</span></td><td>Constrains rs1+imm to multiple of 4 since dsram_addr_o truncates to [11:2], and keeps it inside data SRAM</td><td><code>(reg_snapshot[rs1] + imm) % 4 == 0</code> and inside <code>[0:(DSRAM_WORDS*4) - 4]</code></td></tr>
+  <tr><td><code>c_imm_unused</code></td><td><span class="tp-badge tag">Provided</span></td><td>Sets immediate to 0 when it's unused</td><td>No member change</td></tr>
+  <tr><td><code>c_branch_target</code></td><td><span class="tp-badge tag">Partial</span></td><td>Keeps beq targets inside valid program memory bounds, avoids huge/negative offsets outside the ISRAM range</td><td>Bounds relative to current pc: <code>imm % 4 == 0</code>, <code>imm &gt;= 4</code>, <code>idx + imm/4 &lt; prog_len</code></td></tr>
+  <tr><td><code>c_no_branch_at_end</code></td><td><span class="tp-badge tag">Provided</span></td><td>No branching at the end of the program</td><td>No member change</td></tr>
+  <tr><td><code>c_branch_taken_bias</code></td><td><span class="tp-badge tag">Open</span></td><td>rs1 == rs2 weighting, some percentage of time so branches are exercised as taken, not by chance</td><td><code>(reg_snapshot[rs1] == reg_snapshot[rs2]) dist {1 :/ 50, 0 :/ 50}</code></td></tr>
+</table></div>
+
+<h3>External-port constraints</h3>
+<div class="tp-table"><table>
+  <tr><th>Constraint</th><th>Type</th><th>Behavior and purpose</th><th>Final implementation summary</th></tr>
+  <tr><td><code>c_align</code></td><td><span class="tp-badge tag">Provided</span></td><td>Constrains externally driven port to be aligned</td><td>No member change</td></tr>
+  <tr><td><code>c_valid_window</code></td><td><span class="tp-badge tag">Partial</span></td><td>Keeps the address inside the ISRAM, DSRAM, or register file window, and inside the words that exist there</td><td><code>addr[13:12] inside {2'b00, 2'b01, 2'b10}</code>, word index &lt; ISRAM_WORDS or DSRAM_WORDS</td></tr>
+  <tr><td><code>c_reg_read_only</code></td><td><span class="tp-badge tag">Provided</span></td><td>Register file window can only be read, not written</td><td>No member change</td></tr>
+  <tr><td><code>c_data_corners</code></td><td><span class="tp-badge tag">Open</span></td><td>Force occasional 0s, or 1s, or patterns on read-back data to find bit swaps</td><td>dist with 5% each for all 0s, all 1s, 0xAAAAAAAA, 0x55555555, 0x80000000, 0x7FFFFFFF, and 70% ordinary values</td></tr>
+</table></div>
+
+<h3>Random-program test</h3>
+<div class="tp-table"><table>
+  <tr><th>Item</th><th>Plan</th></tr>
+  <tr><td>Number of programs per seed</td><td>20 (set with <code>+NUM_RANDOM_PROGRAMS</code>)</td></tr>
+  <tr><td>Program-length range</td><td>1-30 instructions</td></tr>
+  <tr><td>Information logged for reproduction</td><td>Numeric <code>SVSEED</code>, iteration, and complete generated program</td></tr>
+</table></div>
+
+<h4>Implementation</h4>
+<pre><code class="language-verilog">for (int iter = 0; iter &lt; NUM_RANDOM_PROGRAMS; iter++) begin
+    int prog_len;
+
+    sb.set_test($sformatf("random_prog_%0d", iter));
+
+    drv.reset_task();
+    init_memories();                  // fresh memory image every iteration
+
+    prog_len = $urandom_range(1, 30);
+    seqr.gen_program(prog_len);
+    seqr.wait_for_empty();
+    repeat (2) @(cpu_if.cb);
+
+    drv.run_program();                // bounded run
+
+    if (drv.last_run_completed) begin
+        readback(2, REG_COUNT);       // all registers
+        readback(1, 32);              // first 32 words of data memory
+    end else begin
+        drv.reset_task();
+    end
+end</code></pre>
+
+<!-- ===================== ASSERTIONS ===================== -->
+<h2 id="assertions">3. Assertions</h2>
+
+<h3>Assertion summary</h3>
+<div class="tp-table"><table>
+  <tr><th>Assertion ID/name</th><th>Behavior checked</th><th>When it is sampled/disabled</th><th>Activating test</th></tr>
+  <tr><td>3.1 / <code>NO_WRITEBACK_DURING_STALL</code></td><td>rd_write_en_i doesn't fire if stall_core is high</td><td>every cycle; disabled during reset</td><td>load_twice</td></tr>
+  <tr><td>3.2 / <code>X0_NEVER_WRITTEN</code></td><td>x0 always reads as zero</td><td>every cycle; disabled during reset</td><td>write_protect</td></tr>
+</table></div>
+
+<details>
+<summary>3.1 <span class="tp-name">NO_WRITEBACK_DURING_STALL</span><span class="tp-badge pass">Fires on violation</span></summary>
+<div class="tp-body">
+<div class="tp-callout"><strong>Timing requirement in words:</strong> When the core is stalled (waiting on memory response before it's okay to proceed), the register file can't ever simultaneously receive a write-enable signal. If a write happened during the stall, it would commit a value into the register before the real data was actually ready.</div>
+<pre><code class="language-verilog">NO_WRITEBACK_DURING_STALL:
+  assert property (@(posedge clk) disable iff (rst)
+    stall_core |-&gt; !rd_write_en_i)
+  else assertion_fail("rd_write_en_i asserted while core is stalled");</code></pre>
+<h4>Evidence that it detects a violation</h4>
+<p>Temporary change (added to <code>cpu_tb_top</code> after the directed tests, removed after capturing evidence):</p>
+<pre><code class="language-verilog">// TEMPORARY: prove NO_WRITEBACK_DURING_STALL can fire
+$display(" TEST: assert_check_stall");
+drv.reset_task();
+repeat (2) @(posedge clk);
+force dut.cpu.stall_core    = 1'b1;
+force dut.cpu.rd_write_en_i = 1'b1;   // write enable high while stalled: violation
+repeat (2) @(posedge clk);
+release dut.cpu.stall_core;
+release dut.cpu.rd_write_en_i;</code></pre>
+<p>Log result:</p>
+<pre class="tp-log"><code> TEST: assert_check_stall
+xmsim: *E,ASRTST (./sym_links/cpu_tb_top.sv,490): (time 142245 NS) Assertion cpu_tb_top.NO_WRITEBACK_DURING_STALL has failed
+xmsim: *E,ERRSEV (./sym_links/cpu_tb_top.sv,52): (time 142245 NS).
+cpu_tb_top.assertion_fail
+    142245 ASSERT: rd_write_en_i asserted while core is stalled
+xmsim: *E,ERRSEV (./sym_links/cpu_tb_top.sv,52): (time 142255 NS).
+cpu_tb_top.assertion_fail
+    142255 ASSERT: rd_write_en_i asserted while core is stalled</code></pre>
+<p>After removing the temporary change, log result:</p>
+<pre class="tp-log"><code>  Scoreboard mismatches : 0
+  Driver timeouts       : 0
+  Monitor protocol errs : 0
+  Assertion failures    : 0
+ TEST PASSED!</code></pre>
+</div>
+</details>
+
+<details>
+<summary>3.2 <span class="tp-name">X0_NEVER_WRITTEN</span><span class="tp-badge pass">Fires on violation</span></summary>
+<div class="tp-body">
+<div class="tp-callout"><strong>Timing requirement in words:</strong> Register x0 must always read as exactly zero, on every clock cycle, regardless of instruction.</div>
+<pre><code class="language-verilog">X0_NEVER_WRITTEN:
+  assert property (@(posedge clk) disable iff (rst)
+    reg_crossbar_o[0] == 32'h0)
+  else assertion_fail("x0 was seen as non-zero D:");</code></pre>
+<h4>Evidence that it detects a violation</h4>
+<p>Temporary change (added to <code>cpu_tb_top</code> after the directed tests, removed after capturing evidence):</p>
+<pre><code class="language-verilog">// TEMPORARY: prove X0_NEVER_WRITTEN can fire
+$display(" TEST: assert_check_x0");
+drv.reset_task();
+repeat (2) @(posedge clk);
+force dut.cpu.reg_crossbar_o[0] = 32'hDEADBEEF;   // x0 reads nonzero: violation
+repeat (2) @(posedge clk);
+release dut.cpu.reg_crossbar_o[0];</code></pre>
+<p>Log result, the assertion fired on both cycles:</p>
+<pre class="tp-log"><code> TEST: assert_check_x0
+xmsim: *E,ASRTST (./sym_links/cpu_tb_top.sv,495): (time 142345 NS) Assertion cpu_tb_top.X0_NEVER_WRITTEN has failed
+xmsim: *E,ERRSEV (./sym_links/cpu_tb_top.sv,52): (time 142345 NS).
+cpu_tb_top.assertion_fail
+    142345 ASSERT: x0 was seen as non-zero D:
+xmsim: *E,ERRSEV (./sym_links/cpu_tb_top.sv,52): (time 142355 NS).
+cpu_tb_top.assertion_fail
+    142355 ASSERT: x0 was seen as non-zero D:</code></pre>
+<p>After removing the force and rerunning:</p>
+<pre class="tp-log"><code>  Scoreboard mismatches : 0
+  Driver timeouts       : 0
+  Monitor protocol errs : 0
+  Assertion failures    : 0
+ TEST PASSED!</code></pre>
+</div>
+</details>
+
+<p>Combined summary log with both temporary forces in:</p>
+<pre class="tp-log"><code>  Scoreboard mismatches : 0
+  Assertion failures    : 4
+ TEST FAILED: 4 error(s)</code></pre>
+
+<!-- ===================== BUG HUNT ===================== -->
+<h2 id="bughunt">4. Encrypted CPU bug hunt</h2>
+
+<div class="tp-table"><table>
+  <tr><th>#</th><th>Trigger</th><th>Symptom</th></tr>
+  <tr><td><span class="tp-badge bug">Bug 1</span></td><td>beq right after a lw that loads one of its source registers</td><td>beq compares with the register's old value, branch goes the wrong way</td></tr>
+  <tr><td><span class="tp-badge bug">Bug 2</span></td><td>lw/sw where base + offset carries out of the low 8 bits</td><td>address comes out 0x100 too low</td></tr>
+  <tr><td><span class="tp-badge bug">Bug 3</span></td><td>lw right after a sw whose address matches in the low 6 bits</td><td>lw returns the sw's store data instead of memory</td></tr>
+</table></div>
+
+<!-- BUG 1 -->
+<details>
+<summary>Random discovery #1 <span class="tp-name">beq after lw uses stale value</span><span class="tp-badge bug">Bug</span></summary>
+<div class="tp-body">
+<div class="tp-table"><table>
+  <tr><th>Field</th><th>Evidence</th></tr>
+  <tr><td>Discovery command</td><td><code>make bug_hunt SEED=random</code></td></tr>
+  <tr><td>Numeric <code>SVSEED</code></td><td>1140002485</td></tr>
+  <tr><td>Failing iteration</td><td>random_prog_9</td></tr>
+  <tr><td>First failure message</td><td><code>xmsim: *E,ERRSEV (./sym_links/cpu_sb.svh,58): (time 572065 NS).<br>cpu_tb_pkg::cpu_sb.fail<br>572065 SB: [random_prog_9] CPU halted with 2 predicted store(s) never observed</code></td></tr>
+  <tr><td>Reproduction command</td><td><code>make bug_hunt SEED=1140002485</code></td></tr>
+  <tr><td>Reproduces consistently?</td><td>Yes</td></tr>
+</table></div>
+
+<h4>Original failing program</h4>
+<pre><code class="language-verilog">prog = '{
+    asm_instr(.op(OP_ADD),  .rd(6),  .rs1(6),  .rs2(0)),
+    asm_instr(.op(OP_ADD),  .rd(25), .rs1(4),  .rs2(2)),
+    asm_instr(.op(OP_LW),   .rd(5),  .rs1(1),  .imm(1336)),   // x5  &lt;- dmem[0x14e]
+    asm_instr(.op(OP_LW),   .rd(30), .rs1(3),  .imm(708)),    // x30 &lt;- dmem[0x0b1] = 0x768eaafb
+    asm_instr(.op(OP_BEQ),  .rs1(30), .rs2(7), .imm(48)),     // should not be taken
+    asm_instr(.op(OP_SW),   .rs1(4), .rs2(4),  .imm(76)),     // dmem[0x013] &lt;- x4   (skipped)
+    asm_instr(.op(OP_ADDI), .rd(5),  .rs1(3),  .imm(-265)),
+    asm_instr(.op(OP_BEQ),  .rs1(1), .rs2(4),  .imm(28)),     // taken (0 == 0) -&gt; 14
+    asm_instr(.op(OP_ADD),  .rd(1),  .rs1(15), .rs2(20)),
+    asm_instr(.op(OP_SUB),  .rd(9),  .rs1(4),  .rs2(16)),
+    asm_instr(.op(OP_ADD),  .rd(5),  .rs1(3),  .rs2(3)),
+    asm_instr(.op(OP_BEQ),  .rs1(8), .rs2(0),  .imm(8)),
+    asm_instr(.op(OP_SW),   .rs1(4), .rs2(1),  .imm(1356)),
+    asm_instr(.op(OP_ADDI), .rd(4),  .rs1(21), .imm(1496)),
+    asm_instr(.op(OP_SW),   .rs1(0), .rs2(7),  .imm(652)),    // dmem[0x0a3] &lt;- x7   (skipped)
+    asm_instr(.op(OP_BEQ),  .rs1(7), .rs2(29), .imm(4)),
+    asm_instr(.op(OP_SUB),  .rd(5),  .rs1(6),  .rs2(4)),
+    EBREAK_WORD
+};
+run_directed("random_prog_9_repro", prog);</code></pre>
+
+<h4>Expected vs. actual</h4>
+<div class="tp-table"><table>
+  <tr><th>Instruction / event</th><th>Expected</th><th>Actual</th><th>Cycle/time</th></tr>
+  <tr><td><code>lw x30, 708(x3)</code></td><td>x30 = 0x768eaafb</td><td>x30 = 0x768eaafb</td><td>572,035 ns</td></tr>
+  <tr><td><code>beq x30, x7, 48</code></td><td>Not taken, since 0x768eaafb does not equal 0</td><td>jumps to instruction 16</td><td>572,045 ns</td></tr>
+  <tr><td><code>sw x4, 76(x4)</code></td><td>stores 0 to dmem[0x013]</td><td>skip</td><td>none</td></tr>
+  <tr><td><code>sw x7, 652(x0)</code></td><td>stores 0 to dmem[0x0a3]</td><td>skip</td><td>none</td></tr>
+  <tr><td><code>ebreak</code></td><td>halts after 11 instructions with 2 stores</td><td>Halts after 6 instructions with 0 stores</td><td>572,065 ns</td></tr>
+  <tr><td>dmem[0x013] at halt</td><td>0x00000000</td><td>0xaa5ead50</td><td>572,065 ns</td></tr>
+  <tr><td>dmem[0x0a3] at halt</td><td>0x00000000</td><td>0x9ba5a91d</td><td>572,065 ns</td></tr>
+</table></div>
+
+<p><strong>First architectural divergence:</strong> The beq x30, x7, 48 right after the load is taken when it should not be. Everything after that is wrong because the CPU skips to the end of the program.</p>
+
+<h4>Minimized reproducer</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(1),  .rs1(0), .imm(5)),   // x1 = 5
+  asm_instr(.op(OP_SW),   .rs1(0), .rs2(1), .imm(0)),   // store 5 to dmem[0]
+  asm_instr(.op(OP_LW),   .rd(3),  .rs1(0), .imm(0)),   // x3 = 5
+  asm_instr(.op(OP_BEQ),  .rs1(3), .rs2(0), .imm(8)),   // should not be taken
+  asm_instr(.op(OP_ADDI), .rd(10), .rs1(0), .imm(1)),   // x10 = 1 if not taken
+  asm_instr(.op(OP_ADDI), .rd(11), .rs1(0), .imm(1)),
+  EBREAK_WORD
+};</code></pre>
+<p>Expected x10 = 1, actual x10 = 0.</p>
+
+<h4>Conclusion</h4>
+<dl class="tp-kv">
+  <dt>Trigger</dt><dd>A beq right after a lw that loads one of the beq's source registers.</dd>
+  <dt>Expected behavior</dt><dd>The beq should compare using the value that was just loaded.</dd>
+  <dt>Observed behavior</dt><dd>The beq compares using the register's old value from before the load, so the branch goes the wrong way.</dd>
+</dl>
+<div class="tp-callout bug"><strong>Behavioral characterization:</strong> A beq immediately after a lw to one of its source registers uses that register's old value instead of the loaded value.</div>
+</div>
+</details>
+
+<!-- BUG 2 -->
+<details>
+<summary>Random discovery #2 <span class="tp-name">load/store address drops carry</span><span class="tp-badge bug">Bug</span></summary>
+<div class="tp-body">
+<div class="tp-table"><table>
+  <tr><th>Field</th><th>Evidence</th></tr>
+  <tr><td>Discovery command</td><td><code>make bug_hunt SEED=random</code></td></tr>
+  <tr><td>Numeric <code>SVSEED</code></td><td>2126479426</td></tr>
+  <tr><td>Failing iteration</td><td>random_prog_8</td></tr>
+  <tr><td>First failure message</td><td><code>xmsim: *E,ERRSEV (./sym_links/cpu_sb.svh,58): (time 530175 NS).<br>cpu_tb_pkg::cpu_sb.fail<br>530175 SB: [random_prog_8] read of register x2 returned 0x000028e2, expected 0x000000a3</code></td></tr>
+  <tr><td>Reproduction command</td><td><code>make bug_hunt SEED=2126479426</code></td></tr>
+  <tr><td>Reproduces consistently?</td><td>Yes</td></tr>
+</table></div>
+
+<h4>Original failing program</h4>
+<pre><code class="language-verilog">prog = '{
+    asm_instr(.op(OP_SRL),  .rd(14), .rs1(0),  .rs2(28)),
+    asm_instr(.op(OP_ADDI), .rd(5),  .rs1(1),  .imm(-41)),
+    asm_instr(.op(OP_SRL),  .rd(4),  .rs1(2),  .rs2(28)),
+    asm_instr(.op(OP_SUB),  .rd(15), .rs1(5),  .rs2(0)),
+    asm_instr(.op(OP_LW),   .rd(29), .rs1(26), .imm(668)),
+    asm_instr(.op(OP_SW),   .rs1(4), .rs2(3),  .imm(692)),
+    asm_instr(.op(OP_LW),   .rd(25), .rs1(4),  .imm(376)),
+    asm_instr(.op(OP_ADDI), .rd(0),  .rs1(5),  .imm(-384)),
+    asm_instr(.op(OP_ADDI), .rd(7),  .rs1(1),  .imm(1441)),
+    asm_instr(.op(OP_SLL),  .rd(5),  .rs1(5),  .rs2(6)),
+    asm_instr(.op(OP_ADD),  .rd(6),  .rs1(6),  .rs2(5)),
+    asm_instr(.op(OP_LW),   .rd(4),  .rs1(13), .imm(1272)),
+    asm_instr(.op(OP_SUB),  .rd(1),  .rs1(9),  .rs2(2)),
+    asm_instr(.op(OP_SRL),  .rd(1),  .rs1(2),  .rs2(4)),
+    asm_instr(.op(OP_LW),   .rd(2),  .rs1(5),  .imm(1453)),
+    asm_instr(.op(OP_LW),   .rd(2),  .rs1(18), .imm(1704)),
+    asm_instr(.op(OP_LW),   .rd(5),  .rs1(5),  .imm(1853)),
+    asm_instr(.op(OP_SW),   .rs1(1), .rs2(6),  .imm(412)),
+    asm_instr(.op(OP_SRL),  .rd(2),  .rs1(2),  .rs2(5)),
+    asm_instr(.op(OP_SUB),  .rd(17), .rs1(24), .rs2(5)),
+    asm_instr(.op(OP_BEQ),  .rs1(5), .rs2(5),  .imm(4)),
+    asm_instr(.op(OP_SLL),  .rd(9),  .rs1(6),  .rs2(4)),
+    EBREAK_WORD
+};</code></pre>
+
+<h4>Expected vs. actual</h4>
+<div class="tp-table"><table>
+  <tr><th>Instruction / event</th><th>Expected</th><th>Actual</th><th>Cycle/time</th></tr>
+  <tr><td><code>addi x5, x1, -41</code></td><td>x5 = 0xFFFFFFD7</td><td>x5 = 0xFFFFFFD7</td><td></td></tr>
+  <tr><td><code>lw x2, 1453(x5)</code></td><td>Reads dmem[0x161]</td><td>Reads dmem[0x121]</td><td>530,005 ns</td></tr>
+  <tr><td><code>lw x2, 1704(x18)</code></td><td>x2 = 0x51c5d39f</td><td>x2 = 0x51c5d39f, which hides the bad load above</td><td>530,025 ns</td></tr>
+  <tr><td><code>lw x5, 1853(x5)</code></td><td>Reads dmem[0x1c5], x5 = 0x53f1fd17</td><td>Reads dmem[0x185], x5 = 0x438d9bb1</td><td>530,065 ns</td></tr>
+  <tr><td><code>srl x2, x2, x5</code></td><td>x2 = 0x000000a3</td><td>x2 = 0x000028e2</td><td>530,175 ns</td></tr>
+  <tr><td><code>sub x17, x24, x5</code></td><td>x17 = 0xac0e02e9</td><td>x17 = 0xbc72644f</td><td>530,475 ns</td></tr>
+</table></div>
+
+<p><strong>First architectural divergence:</strong> The lw x2, 1453(x5) reads from address 0x484 instead of 0x584. Its result gets overwritten by the next load, so the first wrong value that sticks is the lw x5, 1853(x5), which reads address 0x614 instead of 0x714 and puts the wrong value in x5.</p>
+
+<h4>Minimized reproducer</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(5), .rs1(0), .imm(-41)),   // x5 = 0xFFFFFFD7
+  asm_instr(.op(OP_LW),   .rd(7), .rs1(5), .imm(1853)),  // should read dmem[0x1c5]
+  EBREAK_WORD
+};</code></pre>
+
+<h4>Conclusion</h4>
+<dl class="tp-kv">
+  <dt>Trigger</dt><dd>A lw or sw where adding the low 8 bits of the base register and the offset produces a carry.</dd>
+  <dt>Expected behavior</dt><dd>The address is the full 32-bit sum of the base register and the sign-extended offset.</dd>
+  <dt>Observed behavior</dt><dd>The address comes out 0x100 lower than it should, so the load or store uses the wrong memory word. Regular add and addi instructions are not affected.</dd>
+</dl>
+<div class="tp-callout bug"><strong>Behavioral characterization:</strong> The load/store address calculation drops the carry out of bit 7, so any base plus offset that carries out of the low byte accesses an address 0x100 too low.</div>
+</div>
+</details>
+
+<!-- BUG 3 -->
+<details>
+<summary>Random discovery #3 <span class="tp-name">lw after sw returns store data</span><span class="tp-badge bug">Bug</span></summary>
+<div class="tp-body">
+<div class="tp-table"><table>
+  <tr><th>Field</th><th>Evidence</th></tr>
+  <tr><td>Discovery command</td><td><code>make bug_hunt SEED=random</code></td></tr>
+  <tr><td>Numeric <code>SVSEED</code></td><td>969678978</td></tr>
+  <tr><td>Failing iteration</td><td>random_prog_1</td></tr>
+  <tr><td>First failure message</td><td><code>xmsim: *E,ERRSEV (./sym_links/cpu_sb.svh,58): (time 226845 NS).<br>cpu_tb_pkg::cpu_sb.fail<br>226845 SB: [random_prog_1] read of register x1 returned 0x00000703, expected 0x27b51541</code></td></tr>
+  <tr><td>Reproduction command</td><td><code>make bug_hunt SEED=969678978</code></td></tr>
+  <tr><td>Reproduces consistently?</td><td>Yes</td></tr>
+</table></div>
+
+<h4>Original failing program</h4>
+<pre><code class="language-verilog">prog = '{
+    asm_instr(.op(OP_SLL),  .rd(4),  .rs1(8),  .rs2(4)),
+    asm_instr(.op(OP_ADDI), .rd(1),  .rs1(3),  .imm(-663)),
+    asm_instr(.op(OP_SW),   .rs1(25), .rs2(10), .imm(880)),
+    asm_instr(.op(OP_LW),   .rd(2),  .rs1(29), .imm(432)),
+    asm_instr(.op(OP_ADDI), .rd(1),  .rs1(2),  .imm(1795)),
+    asm_instr(.op(OP_SRL),  .rd(2),  .rs1(27), .rs2(0)),
+    asm_instr(.op(OP_LW),   .rd(9),  .rs1(7),  .imm(56)),
+    asm_instr(.op(OP_ADD),  .rd(3),  .rs1(0),  .rs2(5)),
+    asm_instr(.op(OP_SW),   .rs1(7), .rs2(4),  .imm(4)),
+    asm_instr(.op(OP_BEQ),  .rs1(6), .rs2(1),  .imm(20)),
+    asm_instr(.op(OP_BEQ),  .rs1(5), .rs2(0),  .imm(36)),
+    asm_instr(.op(OP_LW),   .rd(6),  .rs1(4),  .imm(120)),
+    asm_instr(.op(OP_LW),   .rd(0),  .rs1(2),  .imm(1092)),
+    asm_instr(.op(OP_SW),   .rs1(15), .rs2(3), .imm(1684)),
+    asm_instr(.op(OP_SW),   .rs1(5), .rs2(6),  .imm(1920)),
+    asm_instr(.op(OP_ADDI), .rd(5),  .rs1(7),  .imm(-2002)),
+    asm_instr(.op(OP_ADD),  .rd(1),  .rs1(4),  .rs2(0)),
+    asm_instr(.op(OP_ADD),  .rd(4),  .rs1(31), .rs2(5)),
+    asm_instr(.op(OP_SLL),  .rd(6),  .rs1(0),  .rs2(4)),
+    asm_instr(.op(OP_SRL),  .rd(12), .rs1(0),  .rs2(4)),
+    asm_instr(.op(OP_ADD),  .rd(3),  .rs1(7),  .rs2(4)),
+    asm_instr(.op(OP_LW),   .rd(6),  .rs1(5),  .imm(148)),
+    EBREAK_WORD
+};</code></pre>
+
+<h4>Expected vs. actual</h4>
+<div class="tp-table"><table>
+  <tr><th>Instruction / event</th><th>Expected</th><th>Actual</th><th>Cycle/time</th></tr>
+  <tr><td><code>sw x10, 880(x25)</code></td><td>Stores 0 to dmem[0x0dc]</td><td>Stores 0 to dmem[0x0dc]</td><td>226665 ns</td></tr>
+  <tr><td><code>lw x2, 432(x29)</code></td><td>Reads dmem[0x06c], x2 = 0x27b50e3e</td><td>Memory returns 0x27b50e3e, but x2 gets 0, the data from the sw</td><td>226665 ns</td></tr>
+  <tr><td><code>addi x1, x2, 1795</code></td><td>x1 = 0x27b50e3e + 0x703 = 0x27b51541</td><td>x1 = 0x00000703, since it used x2 = 0</td><td></td></tr>
+  <tr><td>Register readback x1</td><td>0x27b51541</td><td>0x00000703</td><td>226845 ns</td></tr>
+</table></div>
+
+<p><strong>First architectural divergence:</strong> The lw x2, 432(x29) right after the sw writes the wrong value into x2. The memory read itself is correct, but x2 gets the value the sw just stored (0) instead of the loaded value (0x27b50e3e). The addi that uses x2 then produces the wrong x1.</p>
+
+<h4>Minimized reproducer</h4>
+<pre><code class="language-verilog">prog = '{
+  asm_instr(.op(OP_ADDI), .rd(1),   .rs1(3),   .imm(-663)),  // x1 = 0xFFFFFD69
+  asm_instr(.op(OP_SW),   .rs1(25), .rs2(1),   .imm(880)),   // store x1 to address 0x370
+  asm_instr(.op(OP_LW),   .rd(2),   .rs1(29),  .imm(432)),   // load from address 0x1B0
+  EBREAK_WORD
+};</code></pre>
+<p>With dmem[0x06c] preloaded to a known value, x2 should get the value but gets 0xFFFFFD69, the store data. Removing the sw makes it pass. Putting the sw and lw on addresses that differ in their low 6 bits (0x004 and 0x000) also makes it pass.</p>
+
+<h4>Conclusion</h4>
+<dl class="tp-kv">
+  <dt>Trigger</dt><dd>A lw immediately after a sw, where the two addresses are different but have the same low 6 bits.</dd>
+  <dt>Expected behavior</dt><dd>The lw should put the value stored at its own address into the destination register.</dd>
+  <dt>Observed behavior</dt><dd>The lw puts the sw's data into the destination register instead of the value read from memory. The memory read itself returns the correct value. With no sw before the lw, or with addresses that differ in their low 6 bits, the lw works correctly.</dd>
+</dl>
+<div class="tp-callout bug"><strong>Behavioral characterization:</strong> A lw immediately following a sw whose address matches the load's address in the low 6 bits returns the sw's store data instead of the loaded memory value.</div>
+</div>
+</details>
+
+<p style="margin-top:32px;"><a class="tp-back" href="/project/riscv-cpu-core">&larr; Back to the RV32I RISC-V CPU Core project</a></p>
+
+</div>
+
+<script>document.addEventListener('DOMContentLoaded', function() { hljs.highlightAll(); });</script>
+{% endraw %}

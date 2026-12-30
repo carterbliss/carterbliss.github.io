@@ -5,6 +5,7 @@ subtitle: Silicon Jackets – RTL-to-GDS Design
 image: '/images/riscv-virtuoso-layout.png'
 featured: 1
 ---
+{% raw %}
 
 ## Overview
 
@@ -1909,39 +1910,1006 @@ endclass: cpu_seq_item</code></pre>
 <details>
 <summary>Xbar Item</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> The xbar item is the transaction for the DUT's external memory port, so it's what the driver and monitor use to talk to the DUT through the crossbar. Each item has a kind, an address, data, and an is_write bit, so it can be a read or a write to the instruction SRAM, data SRAM, or register file depending on the address window.
+  <br><br>
+  For the constraints, the address has to be word aligned so the bottom two bits are always 0. The top two bits of the address pick the window, 00 is instruction SRAM, 01 is data SRAM, and 10 is the register file, so I limited it to those three and made sure the word index stays under ISRAM_WORDS or DSRAM_WORDS so it never points at memory that doesn't exist. The register file can only be read through this port, so if the window is 10 then is_write has to be 0.
+  <br><br>
+  For the data, I used a dist to give the corner case values a better chance of showing up while still leaving 70% for normal random 32-bit values. All zeros clears the data path, all ones checks for bits stuck at 0, 0xAAAAAAAA and 0x55555555 flip every bit back and forth for toggle coverage, 0x80000000 is the most negative int with only the sign bit set which is the signed overflow edge, and 0x7FFFFFFF is the largest positive value. After randomizing, post_randomize sets the kind to XBAR_WRITE or XBAR_READ based on is_write, and there's a couple helper functions to get the word index and window for the logs.
 </div>
+<pre><code class="language-verilog">/*
+ * Transaction for the DUT's external memory port.
+ * The driver and monitor use to interact with the DUT.
+ */
+class cpu_xbar_item #(int DataSize=32, int AddrSize=14);
+
+    // The monitor creates CPU events while the sequencer creates external requests
+    trans_kind_e kind;                 // Type of observed or requested transaction
+
+    // Fields randomized for external memory access
+    rand logic [AddrSize-1:0] addr;          // External memory address
+    rand logic [DataSize-1:0] data;          // Write data or captured read data
+    rand logic                is_write;      // Selects a write instead of a read
+
+    // Keep requests aligned to whole words
+    constraint c_align {
+        addr[1:0] == 2'b00;
+    }
+
+    // TODO: Limit the selected address window to the memory range that actually
+    // exists in that window
+    constraint c_valid_window {
+        addr[13:12] inside {2'b00, 2'b01, 2'b10};
+        (addr[13:12] == 2'b00) -&gt; addr[11:2] &lt; ISRAM_WORDS; //instruction SRAM
+        (addr[13:12] == 2'b01) -&gt; addr[11:2] &lt; DSRAM_WORDS; // DATA SRAM
+    }
+
+    // The register file can be read but not written through this port
+    constraint c_reg_read_only {
+        (addr[13:12] == 2'b10) -&gt; is_write == 1'b0;
+    }
+
+    // TODO: Give planned data classes useful probability without
+    // eliminating ordinary 32-bit values. Explain each special class.
+    constraint c_data_corners {
+        data dist{
+            32'h0000_0000 :/ 5, // assigning all zeros to data, resetting/clearing the data path
+            32'hFFFFFFFF :/ 5, // all 1s, exercises stuck at 0 and all bits set paths
+            32'hAAAA_AAAA :/ 5, // alternating 1010 to toggle coverage
+            32'h5555_5555 :/ 5, // alternating 0101 to complement toggle pattern
+            32'h8000_0000 :/ 5, // int32_min, sign bit alone, and signed overflow edge
+            32'h7FFF_FFFF :/ 5, // int32_max, largest positive, sign bit is a 0
+            [32'h0000_0001:32'hFFFF_FFFE] :/70 // random ordinary data
+        };
+    }
+
+    // Constructor
+    function new();
+        kind = XBAR_WRITE;
+        addr = '0;
+        data = '0;
+        is_write = 1'b0;
+    endfunction: new
+
+    function void post_randomize();
+        kind = is_write ? XBAR_WRITE : XBAR_READ;
+    endfunction: post_randomize
+
+    // Word index inside the selected memory window
+    function logic [9:0] word_index();
+        return addr[11:2];
+    endfunction: word_index
+
+    function xbar_win_e get_window();
+        return window_of(addr);
+    endfunction: get_window
+
+    function void display();
+        $display($stime, " Xbar: %s %s Addr: 0x%0x, Data: 0x%08x\n",
+            kind.name(), get_window().name(), addr, data);
+    endfunction: display
+
+endclass: cpu_xbar_item</code></pre>
 </details>
 
 
 <details>
 <summary>Reference Model</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> The reference model is the golden model, basically a small instruction set simulator for the RV32I subset the DUT implements. The system verilog for this was provided as well, so again functionality will be emphasized. It runs the program one instruction at a time without taking up any simulation time, and predicts what the registers, data memory, and order of stores should look like by the end.
+  <br><br>
+  The model keeps its own copy of the registers, instruction memory, and data memory, and the scoreboard keeps those in step with everything it sees written into the DUT using write_imem and write_dmem. When the CPU starts, run() clears the state and keeps calling step() until it hits an ebreak, or until it goes past max_instr, which means the program is stuck in a loop so it gets flagged as timed out.
+  <br><br>
+  Each step() fetches the instruction at the pc, splits it into the opcode, funct3, funct7, and register fields, and builds the sign extended I, S, and B immediates. rs1 and rs2 always read as 0 if they're x0, and nothing ever gets written back to x0. Then a case on the opcode does the actual work for add, sub, sll, srl, addi, lw, sw, beq, and ebreak, and anything else just acts as a nop. The beq target also gets truncated to the 4 KB instruction memory the same way the DUT does it.
+  <br><br>
+  Every sw gets pushed into store_queue, so the scoreboard can pop one each time it sees the CPU write data memory and check that it happened in the right order. Since the model only cares about the final architectural state and not timing, it works no matter how many cycles the CPU takes or how it's pipelined.
 </div>
+<pre><code class="language-verilog">/*
+ * File `cpu_ref_model.svh`
+ *
+ * The golden model: a small instruction set simulator for the
+ * RV32I that the DUT implements. It executes a program one
+ * instruction at a time without taking up simulation time
+ *
+ * Predicts:
+ *   The architectural register state the CPU should end up with,
+ *   The data memory contents the CPU should end up with, and
+ *   The exact sequence of stores the CPU should perform.
+ *
+ * The scoreboard instantiates a ref_model and compares the DUT against it.
+ * Because the model is architectural, it works no matter how many
+ * cycles a member's CPU takes or how it is pipelined - the only thing
+ * it assumes is that stores reach memory in program order.
+ *
+ * This file is PROVIDED. You do not need to modify it.
+ */
+class cpu_ref_model;
+
+    logic [31:0] regs [REG_COUNT];
+    logic [31:0] imem [ISRAM_WORDS];
+    logic [31:0] dmem [DSRAM_WORDS];
+
+    logic [31:0] pc;
+    bit halted;                   // The model reached ebreak
+    bit timed_out;                // The instruction bound ended before ebreak
+    int instr_retired;            // Number of instructions executed so far
+
+    // Every store the program performs, in order. The scoreboard pops
+    // one of these each time it sees the CPU write data memory.
+    ref_store_t store_queue [$];
+
+    // Set to 1 to print every retired instruction (+REF_TRACE plusarg)
+    bit trace;    // Optional per-instruction logging switch
+
+    // Constructor
+    function new();
+        trace = 1'b0;
+        clear_state();
+        foreach (imem[i]) begin
+            imem[i] = EBREAK_WORD;
+        end
+        foreach (dmem[i]) begin
+            dmem[i] = '0;
+        end
+    endfunction: new
+
+    // Memory image maintenance: the scoreboard keeps these in step
+    // with everything it sees written into the DUT
+    function void write_imem(input logic [9:0] index, input logic [31:0] value);
+        imem[index] = value;
+    endfunction: write_imem
+
+    function void write_dmem(input logic [9:0] index, input logic [31:0] value);
+        dmem[index] = value;
+    endfunction: write_dmem
+
+    function void load_dmem(const ref logic [31:0] image [DSRAM_WORDS]);
+        foreach (dmem[i]) begin
+            dmem[i] = image[i];
+        end
+    endfunction: load_dmem
+
+    function void load_imem(const ref logic [31:0] image [ISRAM_WORDS]);
+        foreach (imem[i]) begin
+            imem[i] = image[i];
+        end
+    endfunction: load_imem
+
+    // Reset architectural registers, program counter, and trace queues
+    function void clear_state();
+        foreach (regs[i]) begin
+            regs[i] = '0;
+        end
+        pc            = '0;
+        halted        = 1'b0;
+        timed_out     = 1'b0;
+        instr_retired = 0;
+        store_queue.delete();
+    endfunction: clear_state
+
+    // Execute from reset until the program halts on ebreak, or until
+    // max_instr instructions have retired (indicating an infinite loop)
+    function void run(input int max_instr);
+        clear_state();
+        while (!halted &amp;&amp; instr_retired &lt; max_instr) begin
+            step();
+        end
+        if (!halted) begin
+            timed_out = 1'b1;
+            $error($stime, " Ref: reference model did not halt after %0d instructions\n", max_instr);
+        end
+    endfunction: run
+
+    // Execute exactly one instruction from instruction memory
+    function void step();
+        logic [31:0] instr;
+        logic [31:0] next_pc;
+        logic [6:0]  opcode;
+        logic [2:0]  funct3;
+        logic [6:0]  funct7;
+        logic [4:0]  rs1;
+        logic [4:0]  rs2;
+        logic [4:0]  rd;
+        logic [31:0] rs1_val;
+        logic [31:0] rs2_val;
+        logic [31:0] imm_i;
+        logic [31:0] imm_s;
+        logic [31:0] imm_b;
+        logic [31:0] byte_addr;
+        logic [9:0]  word_addr;
+        logic [31:0] result;
+        bit          write_rd;
+        bit          branch_taken;
+        string       text;
+
+        instr   = imem[pc[11:2]];
+        next_pc = pc + 32'd4;
+
+        opcode  = instr[6:0];
+        funct3  = instr[14:12];
+        funct7  = instr[31:25];
+        rs1     = instr[19:15];
+        rs2     = instr[24:20];
+        rd      = instr[11:7];
+
+        rs1_val = (rs1 == 5'd0) ? 32'd0 : regs[rs1];
+        rs2_val = (rs2 == 5'd0) ? 32'd0 : regs[rs2];
+
+        imm_i   = {{20{instr[31]}}, instr[31:20]};
+        imm_s   = {{20{instr[31]}}, instr[31:25], instr[11:7]};
+        imm_b   = {{20{instr[31]}}, instr[7], instr[30:25], instr[11:8], 1'b0};
+
+        result       = '0;
+        write_rd     = 1'b0;
+        branch_taken = 1'b0;
+        text         = "nop";
+
+        case (opcode)
+            // R-type: add / sub / sll / srl
+            7'b0110011: begin
+                case ({funct7, funct3})
+                    {7'b0000000, 3'b000}: begin
+                        result   = rs1_val + rs2_val;
+                        write_rd = 1'b1;
+                        text     = $sformatf("add  x%0d, x%0d, x%0d", rd, rs1, rs2);
+                    end
+                    {7'b0100000, 3'b000}: begin
+                        result   = rs1_val - rs2_val;
+                        write_rd = 1'b1;
+                        text     = $sformatf("sub  x%0d, x%0d, x%0d", rd, rs1, rs2);
+                    end
+                    // The shift amount is the low 5 bits of rs2, per the ISA:
+                    // "SLL, SRL and SRA perform shifts on the value in register
+                    // rs1 by the shift amount held in the lower 5 bits of rs2"
+                    {7'b0000000, 3'b001}: begin
+                        result   = rs1_val &lt;&lt; rs2_val[4:0];
+                        write_rd = 1'b1;
+                        text     = $sformatf("sll  x%0d, x%0d, x%0d", rd, rs1, rs2);
+                    end
+                    {7'b0000000, 3'b101}: begin
+                        result   = rs1_val &gt;&gt; rs2_val[4:0];
+                        write_rd = 1'b1;
+                        text     = $sformatf("srl  x%0d, x%0d, x%0d", rd, rs1, rs2);
+                    end
+                    default: ; // not implemented by this DUT: behaves as a nop
+                endcase
+            end
+
+            // I-type: addi
+            7'b0010011: begin
+                if (funct3 == 3'b000) begin
+                    result   = rs1_val + imm_i;
+                    write_rd = 1'b1;
+                    text     = $sformatf("addi x%0d, x%0d, %0d", rd, rs1, $signed(imm_i));
+                end
+            end
+
+            // Load word
+            7'b0000011: begin
+                if (funct3 == 3'b010) begin
+                    byte_addr = rs1_val + imm_i;
+                    word_addr = byte_addr[11:2];
+                    result    = dmem[word_addr];
+                    write_rd  = 1'b1;
+                    text      = $sformatf("lw   x%0d, %0d(x%0d)  [dmem[0x%0x] = 0x%08x]",
+                                          rd, $signed(imm_i), rs1, word_addr, result);
+                end
+            end
+
+            // Store word
+            7'b0100011: begin
+                if (funct3 == 3'b010) begin
+                    ref_store_t st;
+
+                    byte_addr        = rs1_val + imm_s;
+                    word_addr        = byte_addr[11:2];
+                    dmem[word_addr]  = rs2_val;
+                    st.addr          = word_addr;
+                    st.data          = rs2_val;
+                    store_queue.push_back(st);
+                    text = $sformatf("sw   x%0d, %0d(x%0d)  [dmem[0x%0x] &lt;= 0x%08x]",
+                                     rs2, $signed(imm_s), rs1, word_addr, rs2_val);
+                end
+            end
+
+            // Branch if equal:
+            // The DUT truncates the branch target to the 4 KB instruction
+            // memory (branch_trgt is alu_out[11:2]), so the model does the
+            // same thing
+            7'b1100011: begin
+                if (funct3 == 3'b000) begin
+                    branch_taken = (rs1_val == rs2_val);
+                    if (branch_taken) begin
+                        next_pc = (pc + imm_b) &amp; 32'h0000_0FFC;
+                    end
+                    text = $sformatf("beq  x%0d, x%0d, %0d  [%s]",
+                                     rs1, rs2, $signed(imm_b),
+                                     (rs1_val == rs2_val) ? "taken" : "not taken");
+                end
+            end
+
+            // ebreak - stop the CPU
+            7'b1110011: begin
+                if (funct3 == 3'b000) begin
+                    halted = 1'b1;
+                    if (trace) begin
+                        $display($stime, " Ref: pc 0x%03x  ebreak (halt after %0d instructions)\n",
+                                 pc[11:0], instr_retired);
+                    end
+                    return;
+                end
+            end
+
+            default: ; // anything else decodes to a nop
+        endcase
+
+        if (write_rd &amp;&amp; (rd != 5'd0)) begin
+            regs[rd] = result;
+        end
+
+        if (trace) begin
+            $display($stime, " Ref: pc 0x%03x  %-44s %s\n", pc[11:0], text,
+                     (write_rd &amp;&amp; rd != 5'd0) ? $sformatf("x%0d &lt;= 0x%08x", rd, result) : "");
+        end
+
+        pc            = next_pc;
+        instr_retired = instr_retired + 1;
+    endfunction: step
+
+endclass: cpu_ref_model</code></pre>
 </details>
 
 
 <details>
 <summary>Testbench Package</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> The testbench package is the shared file everything in the testbench pulls from. It holds the memory map constants, the transaction and reference model types, a couple helper functions, and the includes for all the testbench classes. It purposely doesn't import cpu_pkg, so the testbench stays independent from how the CPU is built on the inside.
+  <br><br>
+  The parameters set the data width to 32, the crossbar address to 14 bits, 1024 words for both SRAMs, and 32 registers. The external port uses addr[13:12] to pick a 4 KiB window, so the instruction SRAM starts at 0x0000, data SRAM at 0x1000, and the register file at 0x2000, which is read only. It also has the ebreak encoding used to end every test program, and MAX_REF_INSTR, which is the bound the reference model uses to catch programs that never finish.
+  <br><br>
+  For the types, instr_e lists the supported instructions with OP_NOP covering anything unsupported, xbar_win_e lists the memory windows, and trans_kind_e lists everything the monitor can observe, like crossbar reads and writes, CPU loads and stores, start, halt, and reset. ref_store_t is the struct the reference model uses for each store it expects.
+  <br><br>
+  Lastly, word_addr converts a word index into a byte address, window_of tells which window an address falls in, and asm_instr builds one instruction word through cpu_seq_item. That way the directed and random tests share the same encoder, and the directed tests read pretty much like assembly.
 </div>
+<pre><code class="language-verilog">/*
+ * Shared testbench package: memory-map constants, transaction/reference
+ * types, instruction helpers, and class includes. It deliberately does not
+ * import cpu_pkg, keeping the testbench independent of a member's internal CPU
+ * implementation.
+ */
+package cpu_tb_pkg;
+
+    // Chip parameters and memory map. The byte-addressed external port uses
+    // addr[13:12] to select 4 KiB windows
+    parameter int DATA_W      = 32;
+    parameter int XBAR_AW     = 14;
+    parameter int ISRAM_WORDS = 1024;
+    parameter int DSRAM_WORDS = 1024;
+    parameter int REG_COUNT   = 32;
+
+    parameter logic [XBAR_AW-1:0] ISRAM_BASE = 14'h0000; // instruction SRAM
+    parameter logic [XBAR_AW-1:0] DSRAM_BASE = 14'h1000; // data SRAM
+    parameter logic [XBAR_AW-1:0] REG_BASE   = 14'h2000; // register file, read only
+
+    // ebreak encoding used to terminate test programs
+    parameter logic [31:0] EBREAK_WORD = 32'h0010_0073;
+
+    // Reference-model bound for detecting nonterminating programs
+    parameter int MAX_REF_INSTR = 100000;
+
+    // Transaction and reference-model types
+
+    // Supported instructions. OP_NOP represents unsupported encodings, which
+    // both the DUT specification and reference model treat as no-ops
+    typedef enum {
+        OP_NOP,
+        OP_ADD,
+        OP_ADDI,
+        OP_SUB,
+        OP_SLL,
+        OP_SRL,
+        OP_LW,
+        OP_SW,
+        OP_BEQ,
+        OP_EBREAK
+    } instr_e;
+
+    // External-port windows; WIN_NONE represents addr[13:12] == 2'b11
+    typedef enum {
+        WIN_ISRAM,
+        WIN_DSRAM,
+        WIN_REG,
+        WIN_NONE
+    } xbar_win_e;
+
+    // What the monitor observed
+    typedef enum {
+        XBAR_WRITE,   // the testbench wrote through the external port
+        XBAR_READ,    // the testbench read through the external port
+        CPU_LOAD,     // the CPU read data memory
+        CPU_STORE,    // the CPU wrote data memory
+        CPU_START,    // the CPU was released
+        CPU_HALT,     // cpu_halted_o went high
+        DUT_RESET     // reset was asserted
+    } trans_kind_e;
+
+    // One store the reference model expects the CPU to perform
+    typedef struct {
+        logic [9:0]  addr;
+        logic [31:0] data;
+    } ref_store_t;
+
+    // Shared address, decode, immediate, and assembly helpers
+
+    // Convert a word index into a byte-addressed, word-aligned port address
+    function automatic logic [XBAR_AW-1:0] word_addr(
+            input logic [XBAR_AW-1:0] base, input int index);
+        return base + (index &lt;&lt; 2);
+    endfunction: word_addr
+
+    // Which window an external address falls in
+    function automatic xbar_win_e window_of(input logic [XBAR_AW-1:0] addr);
+        case (addr[13:12])
+            2'b00: return WIN_ISRAM;
+            2'b01: return WIN_DSRAM;
+            2'b10: return WIN_REG;
+            default: return WIN_NONE;
+        endcase
+    endfunction: window_of
+
+    // Testbench components
+    `include "cpu_seq_item.svh"
+    `include "cpu_xbar_item.svh"
+    `include "cpu_ref_model.svh"
+    `include "cpu_sequencer.svh"
+    `include "cpu_driver.svh"
+    `include "cpu_monitor.svh"
+    `include "cpu_sb.svh"
+
+    // Build one instruction word through cpu_seq_item so directed
+    // and random tests share one encoder. Named arguments read like assembly:
+    //   asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(-5))
+    function automatic logic [31:0] asm_instr(input instr_e op, input int rd=0,
+            input int rs1=0, input int rs2=0, input int imm=0);
+        cpu_seq_item #(DATA_W, XBAR_AW) item;
+
+        item = new();
+        item.op = op;
+        item.rd = rd[4:0];
+        item.rs1 = rs1[4:0];
+        item.rs2 = rs2[4:0];
+        item.imm = imm;
+        return item.encode();
+    endfunction: asm_instr
+
+endpackage: cpu_tb_pkg</code></pre>
 </details>
 
 
 <details>
 <summary>Testbench Top</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> The testbench top is where everything comes together. It makes the clock, instantiates the interface and chip_top as the DUT, and connects the DUT ports through the interface's cpu modport. Since the UVM classes can't directly access signals inside the DUT, the data SRAM signals and the cpu enable get assigned onto the interface so the monitor can watch them.
+  <br><br>
+  There are a few helper tasks to keep the tests short. init_memories fills the whole instruction SRAM with ebreak and the data SRAM with random values through the external port, readback queues reads of the register file or memory so the scoreboard can check them, and preload_dmem writes known values into data memory before a test. run_directed resets the CPU, loads the program, runs it, and then reads back the registers and data memory, or skips the readback if the CPU timed out.
+  <br><br>
+  In the initial block, the monitor, scoreboard, sequencer, and driver get built, and the monitor, scoreboard, and driver all run in parallel with a fork. Then it runs two smoke tests, one for a program that just halts and one for halting the CPU from outside, then all the directed tests from the test plan plus the reproducers from the bug hunt. After that is the constrained random part, where each iteration resets the CPU, reinitializes memory, generates a random program from 1 to 30 instructions, runs it, and reads back the registers and the first 32 words of data memory.
+  <br><br>
+  At the end it adds up the scoreboard mismatches, driver timeouts, monitor errors, and assertion failures, and prints TEST PASSED or TEST FAILED. There's also a global timeout so a broken DUT or testbench can't run forever, and the waveform dump for SimVision. The two assertions from the test plan, NO_WRITEBACK_DURING_STALL and X0_NEVER_WRITTEN, are at the bottom, and they're commented out right now since they were taken out for the bug hunt.
 </div>
+<pre><code class="language-verilog">/*
+ * Top-level testbench
+ */
+module cpu_tb_top;
+
+    import cpu_tb_pkg::*;
+
+    parameter int DataSize = DATA_W;
+    parameter int AddrSize = XBAR_AW;
+
+    string requested_seed = "default";
+
+    int assertion_errors = 0;
+
+    logic clk = 0;
+    always #5 clk = ~clk;
+
+    // IF instantiation
+    cpu_if #(.DataSize(DataSize), .AddrSize(AddrSize)) cpu_if(.clk(clk));
+
+    // DUT instantiation
+    chip_top dut (
+        .clk_i(clk),
+        .rst_i(cpu_if.cpu.reset),
+        .en_cpu_i(cpu_if.cpu.en_cpu),
+        .halt_cpu_i(cpu_if.cpu.halt_cpu),
+        .cpu_halted_o(cpu_if.cpu.cpu_halted),
+        .addr_i(cpu_if.cpu.addr),
+        .wdata_i(cpu_if.cpu.wdata),
+        .w_en_i(cpu_if.cpu.w_en),
+        .r_en_i(cpu_if.cpu.r_en),
+        .rdata_o(cpu_if.cpu.rdata),
+        .rready_o(cpu_if.cpu.rready)
+    );
+
+    // Observation signals from the DUT memory path
+    assign cpu_if.cpu_active     = dut.cpu_enable_q; //dut signals themselves can't directly be accessed with the UVM modules
+    assign cpu_if.dsram_en       = dut.dsram_en;
+    assign cpu_if.dsram_write_en = dut.dsram_write_en;
+    assign cpu_if.dsram_addr     = dut.dsram_addr;
+    assign cpu_if.dsram_wdata    = dut.dsram_wdata;
+    assign cpu_if.dsram_rdata    = dut.dsram_rdata;
+
+    cpu_tb_pkg::cpu_sequencer #(.DataSize(DataSize), .AddrSize(AddrSize)) seqr;
+    cpu_tb_pkg::cpu_driver #(.DataSize(DataSize), .AddrSize(AddrSize))    drv;
+    cpu_tb_pkg::cpu_monitor #(.DataSize(DataSize), .AddrSize(AddrSize))   mon;
+    cpu_tb_pkg::cpu_sb #(.DataSize(DataSize), .AddrSize(AddrSize))        sb;
+
+    // Record failed assertion
+    function void assertion_fail(input string message);
+        assertion_errors++;
+        $error($stime, " ASSERT: %s\n", message);
+    endfunction: assertion_fail
+
+    // Initialize both memories through the DUT's external memory port
+    task automatic init_memories();
+        $display($stime, " TB: Initializing instruction and data memories\n");
+        mon.log_transactions = 1'b0;
+        sb.log_transactions = 1'b0;
+        for (int i = 0; i &lt; ISRAM_WORDS; i++) begin
+            seqr.send_write_trans(word_addr(ISRAM_BASE, i), EBREAK_WORD);
+        end
+        for (int i = 0; i &lt; DSRAM_WORDS; i++) begin
+            seqr.send_write_trans(word_addr(DSRAM_BASE, i), $urandom());
+        end
+        seqr.wait_for_empty();
+        repeat (2) @(cpu_if.cb);
+        mon.log_transactions = 1'b1;
+        sb.log_transactions = 1'b1;
+        $display($stime, " TB: Memory initialization complete\n");
+    endtask: init_memories
+
+    // Queue external reads on a memory window
+    task automatic readback(input int window, input int num_words, input int start_word=0);
+        logic [AddrSize-1:0] base;
+
+        case (window)
+            0: base = ISRAM_BASE;
+            1: base = DSRAM_BASE;
+            2: base = REG_BASE;
+            default: base = REG_BASE;
+        endcase
+
+        for (int i = 0; i &lt; num_words; i++) begin
+            seqr.send_read_trans(word_addr(base, start_word + i));
+        end
+        seqr.wait_for_empty();
+        repeat (4) @(cpu_if.cb);
+    endtask: readback
+
+    task automatic preload_dmem(input logic [31:0] values [$], input int start_word=0);
+        foreach (values[i]) begin
+            seqr.send_write_trans(word_addr(DSRAM_BASE, start_word + i), values[i]);
+        end
+        seqr.wait_for_empty();
+        repeat (2) @(cpu_if.cb);
+    endtask: preload_dmem
+
+    // Run a directed test
+    task automatic run_directed(input string name, const ref logic [31:0] program_words [$],
+            input int max_cycles=2000, input int dmem_words=16);
+        $display("");
+        $display("=================================================================");
+        $display(" TEST: %s", name);
+        $display("=================================================================");
+        sb.set_test(name);
+
+        drv.reset_task();
+        seqr.load_program(program_words);
+        seqr.wait_for_empty();
+        repeat (2) @(cpu_if.cb);
+        drv.run_program(max_cycles);
+
+        if (drv.last_run_completed) begin
+            readback(2, REG_COUNT);
+            readback(1, dmem_words);
+        end else begin
+            $display($stime, " TB: Skipping %s readback after CPU timeout\n", name);
+            drv.reset_task();
+        end
+    endtask: run_directed
+
+    // Basic smoke test for loading, running, and observing a program that halts
+    task automatic run_smoke_test();
+        logic [31:0] smoke_prog [$];
+        smoke_prog = '{ EBREAK_WORD };
+        run_directed("smoke_ebreak", smoke_prog, 100, 1);
+    endtask: run_smoke_test
+
+    // Smoke test for stopping the CPU from outside the program
+    // Readback is skipped because the CPU stops before the program completes
+    task automatic run_external_halt_smoke();
+        logic [31:0] long_prog [$];
+
+        for (int i = 0; i &lt; 32; i++) begin
+            long_prog.push_back(asm_instr(.op(OP_ADDI), .rd(1), .rs1(1), .imm(1)));
+        end
+        long_prog.push_back(EBREAK_WORD);
+
+        $display("");
+        $display("=================================================================");
+        $display(" TEST: smoke_external_halt");
+        $display("=================================================================");
+        sb.set_test("smoke_external_halt");
+
+        drv.reset_task();
+        seqr.load_program(long_prog);
+        seqr.wait_for_empty();
+        repeat (2) @(cpu_if.cb);
+        drv.start_cpu();
+        repeat (12) @(cpu_if.cb);
+        drv.halt_cpu_now();
+        drv.reset_task();
+    endtask: run_external_halt_smoke
+
+
+
+    // TEST PROGRAM
+    logic [31:0] prog [$];
+    logic [31:0] data [$];
+
+    int NUM_RANDOM_PROGRAMS = 20;
+    int NUM_RANDOM_XBAR = 300;
+
+    initial begin
+        int total_errors;
+
+        mon = new(cpu_if);
+        sb = new(mon.mon_box);
+        seqr = new();
+        drv = new(cpu_if, seqr.xbar_box);
+
+        void'($value$plusargs("NUM_RANDOM_PROGRAMS=%d", NUM_RANDOM_PROGRAMS));
+        void'($value$plusargs("NUM_RANDOM_XBAR=%d", NUM_RANDOM_XBAR));
+        if ($test$plusargs("REF_TRACE")) begin
+            sb.ref_model.trace = 1'b1;
+        end
+
+        fork //this runs everything in parallel
+            mon.run();
+            sb.run();
+            drv.run();
+        join_none
+
+        drv.reset_task();
+        init_memories();
+
+        run_smoke_test();
+        run_external_halt_smoke();
+
+
+        // DIRECTED TESTS
+        drv.reset_task();
+        init_memories();
+
+        // TODO: Add directed test cases from the test plan
+        // Use the existing helpers
+
+        // Example Test: addi with a positive immediate
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(5)),
+            asm_instr(.op(OP_ADDI), .rd(2), .rs1(1), .imm(100)),
+            EBREAK_WORD
+        };
+        run_directed("addi_positive", prog);
+
+                // 1.1 - addi_basic
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(5)),
+            asm_instr(.op(OP_ADDI), .rd(2), .rs1(1), .imm(-2)),
+            EBREAK_WORD
+        };
+        run_directed("addi_basic", prog);
+
+        // 1.2 - add_sub_basic
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(5)),
+            asm_instr(.op(OP_ADDI), .rd(2), .rs1(0), .imm(3)),
+            asm_instr(.op(OP_ADD),  .rd(3), .rs1(1), .rs2(2)),
+            asm_instr(.op(OP_SUB),  .rd(4), .rs1(1), .rs2(2)),
+            EBREAK_WORD
+        };
+        run_directed("add_sub_basic", prog);
+
+        // 1.3 - sll_srl_full
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(1),  .rs1(0),  .imm(1)),     // x1  = 1
+            asm_instr(.op(OP_ADDI), .rd(2),  .rs1(0),  .imm(4)),     // x2  = 4
+            asm_instr(.op(OP_ADDI), .rd(3),  .rs1(0),  .imm(256)),   // x3  = 0x100
+            asm_instr(.op(OP_SLL),  .rd(4),  .rs1(1),  .rs2(2)),     // x4  = 1 &lt;&lt; 4       = 0x10
+            asm_instr(.op(OP_SRL),  .rd(5),  .rs1(3),  .rs2(2)),     // x5  = 0x100 &gt;&gt; 4   = 0x10
+            // shift by 0
+            asm_instr(.op(OP_SLL),  .rd(6),  .rs1(1),  .rs2(0)),     // x6  = 1 &lt;&lt; 0       = 1
+            // shift by 31 (max legal amount)
+            asm_instr(.op(OP_ADDI), .rd(7),  .rs1(0),  .imm(31)),    // x7  = 31
+            asm_instr(.op(OP_SLL),  .rd(8),  .rs1(1),  .rs2(7)),     // x8  = 1 &lt;&lt; 31      = 0x80000000
+            asm_instr(.op(OP_SRL),  .rd(9),  .rs1(8),  .rs2(7)),     // x9  = 0x80000000 &gt;&gt; 31 = 1 (MSB set, zero fill)
+            // shift by 32 -&gt; only rs2[4:0] used -&gt; amount 0
+            asm_instr(.op(OP_ADDI), .rd(10), .rs1(0),  .imm(32)),    // x10 = 32
+            asm_instr(.op(OP_SLL),  .rd(11), .rs1(1),  .rs2(10)),    // x11 = 1 &lt;&lt; (32&amp;31=0)  = 1
+            asm_instr(.op(OP_SRL),  .rd(12), .rs1(8),  .rs2(10)),    // x12 = 0x80000000 &gt;&gt; 0 = 0x80000000
+            // shift by 33 -&gt; amount 1
+            asm_instr(.op(OP_ADDI), .rd(13), .rs1(0),  .imm(33)),    // x13 = 33
+            asm_instr(.op(OP_SLL),  .rd(14), .rs1(1),  .rs2(13)),    // x14 = 1 &lt;&lt; (33&amp;31=1)  = 2
+            asm_instr(.op(OP_SRL),  .rd(15), .rs1(8),  .rs2(13)),    // x15 = 0x80000000 &gt;&gt; 1 = 0x40000000
+            // srl with MSB set: must be logical (zero fill), not arithmetic
+            asm_instr(.op(OP_SRL),  .rd(16), .rs1(8),  .rs2(2)),     // x16 = 0x80000000 &gt;&gt; 4 = 0x08000000
+            asm_instr(.op(OP_ADDI), .rd(17), .rs1(0),  .imm(-1)),    // x17 = 0xFFFFFFFF
+            asm_instr(.op(OP_SRL),  .rd(18), .rs1(17), .rs2(2)),     // x18 = 0xFFFFFFFF &gt;&gt; 4 = 0x0FFFFFFF
+            asm_instr(.op(OP_SRL),  .rd(19), .rs1(17), .rs2(0)),     // x19 = 0xFFFFFFFF &gt;&gt; 0 = 0xFFFFFFFF
+            asm_instr(.op(OP_SLL),  .rd(20), .rs1(17), .rs2(7)),     // x20 = 0xFFFFFFFF &lt;&lt; 31 = 0x80000000
+            EBREAK_WORD
+        };
+
+        run_directed("sll_srl_full", prog);
+
+        // 1.4 - lw_sw_roundtrip
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(100)),
+            asm_instr(.op(OP_SW),   .rs1(0), .rs2(1), .imm(0)),
+            asm_instr(.op(OP_LW),   .rd(2), .rs1(0), .imm(0)),
+            EBREAK_WORD
+        };
+        run_directed("lw_sw_both", prog);
+
+        // 1.5 - back_to_back_loads
+        data = '{ 32'hCAFEF00D, 32'h000000AA };
+        drv.reset_task();
+        init_memories();
+        preload_dmem(data, 0);
+        prog = '{
+            asm_instr(.op(OP_LW), .rd(1), .rs1(0), .imm(0)),
+            asm_instr(.op(OP_LW), .rd(2), .rs1(0), .imm(4)),
+            EBREAK_WORD
+        };
+        run_directed("back_to_back_loads", prog);
+
+        // 1.6 - beq_taken
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(7)),
+            asm_instr(.op(OP_BEQ),  .rs1(1), .rs2(0), .imm(8)),
+            asm_instr(.op(OP_ADDI), .rd(2), .rs1(0), .imm(99)),
+            asm_instr(.op(OP_ADDI), .rd(5), .rs1(0), .imm(1)),
+            asm_instr(.op(OP_BEQ),  .rs1(5), .rs2(5), .imm(8)),
+            asm_instr(.op(OP_ADDI), .rd(3), .rs1(0), .imm(55)),
+            asm_instr(.op(OP_ADDI), .rd(4), .rs1(0), .imm(1)),
+            EBREAK_WORD
+        };
+        run_directed("beq_taken", prog);
+
+        // 1.7 - beq_not_taken
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(5)),
+            asm_instr(.op(OP_ADDI), .rd(2), .rs1(0), .imm(9)),
+            asm_instr(.op(OP_BEQ),  .rs1(1), .rs2(2), .imm(8)),
+            asm_instr(.op(OP_ADDI), .rd(3), .rs1(0), .imm(42)),
+            EBREAK_WORD
+        };
+        run_directed("beq_not_taken", prog);
+
+        // 1.8 - rs0_write_protect
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(0), .rs1(0), .imm(123)),
+            asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(5)),
+            asm_instr(.op(OP_ADD),  .rd(0), .rs1(1), .rs2(1)),
+            EBREAK_WORD
+        };
+        run_directed("x0_write_protect", prog);
+
+        // 1.9 - ebreak_halt
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(1)),
+            EBREAK_WORD
+        };
+        run_directed("ebreak_halt", prog);
+
+        // 1.10 - store_then_immediate_load
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(32)),   // x1 = base address
+            asm_instr(.op(OP_ADDI), .rd(2), .rs1(0), .imm(777)),  // x2 = value to store
+            asm_instr(.op(OP_SW),   .rs1(1), .rs2(2), .imm(12)),  // dmem[(32+12)/4] = dmem[0x00b] &lt;- 777
+            asm_instr(.op(OP_ADDI), .rd(3), .rs1(0), .imm(55)),   // filler, unrelated register
+            asm_instr(.op(OP_LW),   .rd(4), .rs1(1), .imm(12)),   // x4 &lt;- dmem[0x00b], same base+offset
+            EBREAK_WORD
+        };
+        run_directed("indexed_store_load", prog);
+
+        //1.11 - beq_backwards
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(3)),    // idx0: x1 = 3 (counter)
+            asm_instr(.op(OP_ADDI), .rd(2), .rs1(0), .imm(1)),    // idx1: x2 = 1 (decrement step)
+            asm_instr(.op(OP_SUB),  .rd(1), .rs1(1), .rs2(2)),    // idx2: loop top: x1 -= x2
+            asm_instr(.op(OP_BEQ),  .rs1(1), .rs2(0), .imm(8)),   // idx3: if x1==0, forward to idx5 (exit)
+            asm_instr(.op(OP_BEQ),  .rs1(0), .rs2(0), .imm(-8)),  // idx4: unconditional, backward to idx2
+            asm_instr(.op(OP_ADDI), .rd(3), .rs1(0), .imm(99)),   // idx5: only reached after the loop exits
+            EBREAK_WORD
+        };
+        run_directed("beq_backward_loop", prog);
+
+        //         // TEMPORARY: prove NO_WRITEBACK_DURING_STALL can fire
+        // $display(" TEST: assert_check_stall");
+        // drv.reset_task();
+        // repeat (2) @(posedge clk);
+        // force dut.cpu.stall_core    = 1'b1;
+        // force dut.cpu.rd_write_en_i = 1'b1;
+        // repeat (2) @(posedge clk);
+        // release dut.cpu.stall_core;
+        // release dut.cpu.rd_write_en_i;
+
+        // // TEMPORARY: prove X0_NEVER_WRITTEN can fire
+        // $display(" TEST: assert_check_x0");
+        // drv.reset_task();
+        // repeat (2) @(posedge clk);
+        // force dut.cpu.reg_crossbar_o[0] = 32'hDEADBEEF;
+        // repeat (2) @(posedge clk);
+        // release dut.cpu.reg_crossbar_o[0];
+
+
+
+
+
+
+
+
+
+        prog = '{
+            asm_instr(.op(OP_ADDI), .rd(1), .rs1(0), .imm(5)),    // idx0: x1 = 5
+            asm_instr(.op(OP_SW),   .rs1(0), .rs2(1), .imm(0)),   // idx1: dmem[0x000] &lt;- 5
+            asm_instr(.op(OP_ADDI), .rd(0), .rs1(0), .imm(0)),    // idx2: nop (keep sw away from lw)
+            asm_instr(.op(OP_LW),   .rd(3), .rs1(0), .imm(0)),    // idx3: x3 &lt;- 5  (stale x3 = 0)
+            asm_instr(.op(OP_BEQ),  .rs1(3), .rs2(0), .imm(8)),   // idx4: 5 != 0 -&gt; NOT taken
+            asm_instr(.op(OP_ADDI), .rd(10), .rs1(0), .imm(1)),   // idx5: fall-through marker
+            asm_instr(.op(OP_ADDI), .rd(11), .rs1(0), .imm(1)),   // idx6: branch target
+            EBREAK_WORD
+        };
+        run_directed("bug_hunt_fail_1_rs1", prog);
+
+        //2.2 - bug_hunt_fal_2: load reg with negative imm, then load with value, causing clipping to not correctly overlap.
+
+        prog = '{
+        asm_instr(.op(OP_ADDI), .rd(5), .rs1(0), .imm(-41)),   // x5 = 0xFFFFFFD7
+        asm_instr(.op(OP_LW),   .rd(7), .rs1(5), .imm(1853)),  // should read dmem[0x1c5]
+        EBREAK_WORD
+        };
+        run_directed("bug_hunt_fail_2", prog);
+
+
+        prog = '{
+            asm_instr(.op(OP_SLL),  .rd(4),  .rs1(8),  .rs2(4)),
+            asm_instr(.op(OP_ADDI), .rd(1),  .rs1(3),  .imm(-663)),
+            asm_instr(.op(OP_SW),   .rs1(25), .rs2(1), .imm(880)),
+            asm_instr(.op(OP_LW),   .rd(2),  .rs1(29), .imm(432)),
+            asm_instr(.op(OP_ADDI), .rd(1),  .rs1(2),  .imm(1795)),
+            EBREAK_WORD
+        };
+        run_directed("bug3_hunt_fail_3", prog);
+
+
+
+
+
+
+
+
+        // CONSTRAINED-RANDOM TESTS
+        // TODO: Add constrained-randomized testing for cpu_seq_item and cpu_xbar_item
+        // For every random CPU program:
+        //   1. print an iteration label so the seed and failure are reproducible,
+        //   2. reset the CPU and call init_memories() before gen_program(),
+        //   3. wait for program writes, run with the supplied bounded helper,
+        //   4. queue the register and relevant memory reads needed by the scoreboard.
+        // Keep randomized external-port traffic in a phase where the CPU is stopped.
+        // The README explains why memory must be reinitialized every iteration.
+        for (int iter = 0; iter &lt; NUM_RANDOM_PROGRAMS; iter++) begin
+            int prog_len;
+
+            $display("");
+            $display("=================================================================");
+            $display(" RANDOM TEST: iteration %0d, SVSEED controlled by -svseed", iter);
+            $display("=================================================================");
+            sb.set_test($sformatf("random_prog_%0d", iter));
+
+            drv.reset_task();
+            init_memories();
+
+            prog_len = $urandom_range(1, 30);
+            seqr.gen_program(prog_len);
+            seqr.wait_for_empty();
+            repeat (2) @(cpu_if.cb);
+
+            drv.run_program();
+
+            if (drv.last_run_completed) begin
+                readback(2, REG_COUNT);
+                readback(1, 32);
+            end else begin
+                $display($stime, " TB: Skipping random iteration %0d readback after CPU timeout\n", iter);
+                drv.reset_task();
+            end
+        end
+
+
+        // TEST FINISH
+        repeat (20) @(cpu_if.cb);
+        total_errors = sb.errors + drv.timeouts + mon.errors + assertion_errors;
+        if (sb.checks == 0) begin
+            $error("Testbench performed zero checks; no results were verified");
+        end
+
+        $display("=================================================================");
+        $display("  Scoreboard mismatches : %0d", sb.errors);
+        $display("  Driver timeouts       : %0d", drv.timeouts);
+        $display("  Monitor protocol errs : %0d", mon.errors);
+        $display("  Assertion failures    : %0d", assertion_errors);
+        $display("=================================================================");
+        $display();
+
+        if (total_errors == 0) begin
+            $display("=================================================================");
+            $display(" TEST PASSED!");
+            $display("=================================================================");
+        end else begin
+            $display("=================================================================");
+            $display(" TEST FAILED: %0d error(s)", total_errors);
+            $display("=================================================================");
+        end
+        $finish;
+    end
+
+    // Stop a broken DUT or testbench instead of letting the simulation run forever
+    initial begin
+        #10ms;
+        $display(" TEST FAILED - global timeout");
+        $fatal(1, "global timeout");
+    end
+
+    initial begin
+        void'($value$plusargs("SEED_LABEL=%s", requested_seed));
+        if ($test$plusargs("BUG_HUNT_WAVES")) begin
+            $shm_open("bug_hunt_waves.shm");
+        end else begin
+            $shm_open("waves.shm");
+        end
+        $shm_probe("AC");
+    end
+
+    wire rst = cpu_if.reset;
+    // TODO: Add the required protocol or control assertions from the testplan
+
+    // NO_WRITEBACK_DURING_STALL:
+    //     assert property (@(posedge clk) disable iff (rst)
+    //         dut.cpu.stall_core |-&gt; !dut.cpu.rd_write_en_i)
+    //     else assertion_fail("rd_write_en_i asserted while core is stalled");
+
+    // X0_NEVER_WRITTEN:
+    //     assert property (@(posedge clk) disable iff (rst)
+    //         dut.cpu.reg_crossbar_o[0] == 32'h0)
+    //     else assertion_fail("x0 was seen as non-zero D:"); //taken out for bug hunt
+
+    // Example assertion
+    // It checks one interface rule and sends failures through the testbench counter
+    // NO_SIMULTANEOUS_READ_WRITE:
+    //     assert property (@(posedge clk) disable iff (rst)
+    //         !(cpu_if.w_en &amp;&amp; cpu_if.r_en))
+    //     else assertion_fail("w_en_i and r_en_i were asserted together");
+
+endmodule: cpu_tb_top</code></pre>
 </details>
 
 
 <details>
 <summary>Test Plan</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> The test plan was way too long to fit here, so it has its own page: <a href="/riscv-test-plan" style="color:#58a6ff;">RISC-V CPU Test Plan</a>. It covers the 11 directed functional tests with their programs, expected results, and logs, the constraints used for the random testing, the two assertions and proof that they can fire, and the three bugs I found and minimized in the encrypted CPU bug hunt.
 </div>
 </details>
 
@@ -1984,3 +2952,4 @@ I writing it rn :/ it long
 ### Physical Design
 
 Still writing it long
+{% endraw %}
