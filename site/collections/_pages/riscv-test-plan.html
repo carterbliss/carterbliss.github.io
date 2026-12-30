@@ -792,10 +792,14 @@ run_directed("random_prog_9_repro", prog);</code></pre>
   EBREAK_WORD
 };</code></pre>
 <p>Expected x10 = 1, actual x10 = 0.</p>
-
 <h4>Waveform evidence</h4>
 <figure style="margin:0 0 16px;">
-  <img src="/images/riscv-bug1-waveform.png" alt="SimVision waveform of bug 1, beq after lw taken using the old register value" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <img src="/images/riscv-bug1-random.png" alt="SimVision waveform of the random instance of bug 1" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #1 in SimVision. lw x30, 708(x3) (isram_rdata 2C41AF03) loads 0x768EAAFB into x30, as shown on dsram_rdata. The very next instruction, beq x30, x7, 48 (isram_rdata 027F0863, isram_addr 004), compares x30 against x7 = 0. Since 0x768EAAFB does not equal 0, the branch should not be taken and the next fetch should be word 005. Instead, isram_addr jumps straight from 004 to 010, meaning the branch was taken using x30's old value of 0. The stores that should have run are skipped, and the CPU reaches the ebreak at word 011 and halts.</figcaption>
+</figure>
+<figure style="margin:0 0 16px;">
+  <img src="/images/riscv-bug1-repro.png" alt="SimVision waveform of the reproduced instance of bug 1" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #1 in SimVision. This is the minimized test: x1 = 5, sw x1 to dmem[0], nop, lw x3, 0(x0), beq x3, x0, 8, then addi x10, x0, 1 as the fall-through and addi x11, x0, 1 as the branch target. The lw puts 0x00000005 on mem_data_o and dsram_rdata_i, so x3 should be 5. In the next cycle the beq reads x3 (rs1_addr_i = 03), but rs1_data_o shows 0x00000000, the old value of x3 from before the load. The branch compares 0 against x0, finds them equal, and is taken, so the addi x10 at word 005 never executes and x10 ends at 0 instead of 1.</figcaption>
 </figure>
 
 <h4>Conclusion</h4>
@@ -869,6 +873,16 @@ run_directed("random_prog_9_repro", prog);</code></pre>
   EBREAK_WORD
 };</code></pre>
 
+<h4>Waveform evidence</h4>
+<figure style="margin:0 0 16px;">
+  <img src="/images/riscv-bug2-random.png" alt="SimVision waveform of the random instance of bug 2" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #2 in SimVision. lw x5, 1853(x5) (core_isram_rdata 73D2A283) uses base x5 = 0xFFFFFFD7, visible as the store data FFFFFFD7 written by the next sw x6, since x6 = x5. The correct address is 0xFFFFFFD7 + 0x73D = 0x714, word 0x1C5. dsram_addr shows 0x185 (0x100 too low) and the load returns 0x438D9BB1 instead of 0x53F1FD17.</figcaption>
+</figure>
+<figure style="margin:0 0 16px;">
+  <img src="/images/riscv-bug2-repro.png" alt="SimVision waveform of the reproduced instance of bug 2" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #2 in SimVision. lw x7, 1853(x5) (isram_rdata 73D2A383) with x5 = 0xFFFFFFD7 should access word 0x1C5 (address 0x714). At cursor, dsram_addr shows 0x185 (address 0x614, 0x100 too low), and the load returns 0xF6EB9242 instead of 0x10DF71B6. The low byte D7 + 3D = 0x114 carries out of bit 7, and that carry is missing from the address.</figcaption>
+</figure>
+
 <h4>Conclusion</h4>
 <dl class="tp-kv">
   <dt>Trigger</dt><dd>A lw or sw where adding the low 8 bits of the base register and the offset produces a carry.</dd>
@@ -939,6 +953,16 @@ run_directed("random_prog_9_repro", prog);</code></pre>
   EBREAK_WORD
 };</code></pre>
 <p>With dmem[0x06c] preloaded to a known value, x2 should get the value but gets 0xFFFFFD69, the store data. Removing the sw makes it pass. Putting the sw and lw on addresses that differ in their low 6 bits (0x004 and 0x000) also makes it pass.</p>
+
+<h4>Waveform evidence</h4>
+<figure style="margin:0 0 16px;">
+  <img src="/images/riscv-bug3-random.png" alt="SimVision waveform of the random instance of bug 3" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #3 in SimVision. sw x10, 880(x25) stores 0 to address 0x370 (dsram_addr 0DC). The next instruction, lw x2, 432(x29), reads address 0x1B0 (dsram_addr 06C), and memory correctly returns 0x27B50E3E on dsram_rdata. The following addi x1, x2, 1795 shows 1C0 on dsram_addr (x1 = 0x703), meaning it used x2 = 0 instead of 0x27B50E3E. The correct result on dsram_addr should be 150. The directed test bug3_E_nonzero_store shows that the 0 comes from the preceding store's data instead.</figcaption>
+</figure>
+<figure style="margin:0 0 16px;">
+  <img src="/images/riscv-bug3-repro.png" alt="SimVision waveform of the reproduced instance of bug 3" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #3 in SimVision. sw x1, 880(x25) stores 0xFFFFFD69 to address 0x370 (dsram_addr 0DC). The next instruction, lw x2, 432(x29), reads address 0x1B0 (dsram_addr 06C), and memory correctly returns 0x15C4DB6B on dsram_rdata. But x2 receives 0xFFFFFD69, the store's data, so the following addi x1, x2, 1795 computes 0x46C (11B on dsram_addr) instead of 0x15C4E26E (09B). The store and load addresses differ but match in their low 6 bits.</figcaption>
+</figure>
 
 <h4>Conclusion</h4>
 <dl class="tp-kv">
