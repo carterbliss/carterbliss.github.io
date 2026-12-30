@@ -2969,13 +2969,18 @@ The final test plan shows every test that passed, along with the random testing,
 
 #### Bug Hunt
 
-These bug hunts were run on a test CPU that's different from mine.
+These bug hunts were run with random testing on a provided CPU with known bugs that I had to debug, which is different from mine.
 
 | Bug | Seed | Trigger | Observed behavior |
 | --- | --- | --- | --- |
-| 1 | TBD | TBD | TBD |
+| 1 | 1140002485 | A beq right after a lw that loads one of the beq's source registers | The beq compares using the register's old value from before the load, so the branch goes the wrong way |
 | 2 | TBD | TBD | TBD |
 | 3 | TBD | TBD | TBD |
+
+<figure style="margin:16px 0; text-align:center;">
+  <img src="/images/riscv-bug1-waveform.png" alt="SimVision waveform of bug 1, beq after lw taken using the old register value" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Bug 1 found by random testing, the beq right after lw x30 is taken using x30's old value</figcaption>
+</figure>
 
 ### Physical Design
 

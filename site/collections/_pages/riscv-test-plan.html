@@ -793,6 +793,11 @@ run_directed("random_prog_9_repro", prog);</code></pre>
 };</code></pre>
 <p>Expected x10 = 1, actual x10 = 0.</p>
 
+<h4>Waveform evidence</h4>
+<figure style="margin:0 0 16px;">
+  <img src="/images/riscv-bug1-waveform.png" alt="SimVision waveform of bug 1, beq after lw taken using the old register value" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+</figure>
+
 <h4>Conclusion</h4>
 <dl class="tp-kv">
   <dt>Trigger</dt><dd>A beq right after a lw that loads one of the beq's source registers.</dd>
