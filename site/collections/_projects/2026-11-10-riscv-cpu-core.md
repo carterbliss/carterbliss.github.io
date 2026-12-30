@@ -19,6 +19,7 @@ This core implements an RV32I-style ISA, with a subset of RV32I passing all 13 f
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/verilog.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/tcl.min.js"></script>
 
 <style>
 .code-accordion details {
@@ -2931,10 +2932,73 @@ endmodule: cpu_tb_top</code></pre>
 <div class="accordion-group-body">
 
 <div class="code-description">
-  <strong>Approach:</strong> Once RTL was functionally verified, I synthesized the design in Synopsys Design Compiler and inserted clock gating through custom Tcl scripts to reduce dynamic power without hand-editing RTL for every clocked register. I ran multi-corner static timing analysis across the SS (slow-slow), TT (typical-typical), and FF (fast-fast) process corners to make sure the design would meet timing across worst-case, nominal, and best-case silicon, then optimized the dominant critical paths, improving worst negative slack (WNS) by ~18% and total negative slack (TNS) by ~2%.
+  <strong>Approach:</strong> Following functional verification of the CPU, I then transitioned to the final stage of the design process, which was the physical design stage. To achieve this, I interfaced with EDA tools including Synopsys Design Compiler, Cadence Innovus (and legacy UI?), Pegasus, and Tcl to glue all the EDA's together in one coherent flow.  
   <br><br>
-  Place-and-route was completed in Cadence Innovus. SRAM macros were placed manually with halos (keepout margins) rather than left to the auto-placer, since macro placement has an outsized effect on routing congestion and timing at this utilization. The core was targeted at 50% utilization to leave enough routing headroom around the macros, and I built the power rings to distribute VDD/VSS before clock tree synthesis (CTS). After CTS, I ran final signoff checks in Cadence Pegasus, closing the design with zero DRC and zero LVS violations.
+  Place-and-route was completed using Cadence Innovus. SRAM macros were placed manually with halos (keepout margins) rather than left to the auto-placer, since macro placement has an outsized effect on routing congestion and timing at this utilization. The core was targeted at 50% utilization to leave enough routing headroom around the macros, and I built the power rings to distribute VDD/VSS before clock tree synthesis (CTS). After CTS, I ran final signoff checks in Cadence Pegasus, closing the design with zero DRC and zero LVS violations through debugging in innovus. 
 </div>
+
+<details>
+<summary>Synthesis</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+<details>
+<summary>Floorplanning</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+<details>
+<summary>Power Rings</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+<details>
+<summary>Utilization Reporting</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+<details>
+<summary>Flow Completion</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+<details>
+<summary>Timing Analysis</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+<details>
+<summary>Clock Gating</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+<details>
+<summary>Cell Swapping</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
+
+<details>
+<summary>Signoff</summary>
+<div class="code-description">
+  <strong>Approach:</strong> In progress.
+</div>
+</details>
 
 </div>
 </details>
