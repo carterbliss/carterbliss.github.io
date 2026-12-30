@@ -2956,7 +2956,27 @@ endmodule: cpu_tb_top</code></pre>
 
 ### UVM Design + Testbench
 
-I writing it rn :/ it long
+#### Test Plan
+
+The final test plan shows every test that passed, along with the random testing, assertions, and bug hunt: <a href="/riscv-test-plan" style="color:#58a6ff;">RISC-V CPU Test Plan</a>
+
+#### Code Coverage
+
+<figure style="margin:16px 0; text-align:center;">
+  <img src="/images/riscv-code-coverage.png" alt="Cadence IMC code coverage report for the testbench" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Code coverage in Cadence IMC, 98.21% on the testbench instances and 98.05% on the DUT, with both assertions at 100%</figcaption>
+</figure>
+
+#### Bug Hunt
+
+These bug hunts were run on a test CPU that's different from mine.
+
+| Bug | Seed | Trigger | Observed behavior |
+| --- | --- | --- | --- |
+| 1 | TBD | TBD | TBD |
+| 2 | TBD | TBD | TBD |
+| 3 | TBD | TBD | TBD |
+
 ### Physical Design
 
 Still writing it long
