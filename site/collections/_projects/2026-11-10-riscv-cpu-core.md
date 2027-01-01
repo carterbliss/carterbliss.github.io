@@ -2932,7 +2932,7 @@ endmodule: cpu_tb_top</code></pre>
 <div class="accordion-group-body">
 
 <div class="code-description">
-  <strong>Approach:</strong> Following functional verification of the CPU, I then transitioned to the final stage of the design process, which was the physical design stage. To achieve this, I interfaced with EDA tools including Synopsys Design Compiler, Cadence Innovus (and legacy UI?), Pegasus, and Tcl to glue all the EDA's together in one coherent flow.  
+  <strong>Approach:</strong> Following functional verification of the CPU, I then transitioned to the final stage of the design process, which was the physical design stage. To achieve this, I interfaced with EDA tools including Synopsys Design Compiler, Cadence Innovus (legacy UI), Pegasus, and Tcl to glue all the EDA's together in one coherent flow.  
   <br><br>
   
   The flow was treated to align with the process as if it were a real chip tapeout. Synthesis and PnR were both completed using Cadence Innovus, with custom modifications such as macro placing, power rings, and clock gating for improved slack. Once, the GDS file was outputted, I ran final signoff checks in Cadence Pegasus, debugging and closing the design with zero DRC and zero LVS violations through in innovus. 
@@ -3323,7 +3323,13 @@ addStripe \
 <details>
 <summary>Utilization Reporting</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> Before running the flow to completion (which takes a few hours), it's smart to check for utilization beforehand to ensure we've effectively set up the floorplan correctly. To do this, I first enter the Innovus Legacy UI, with the current design that was synthesized loaded. Then I run the command: <code>summaryReport -noHtml</code>
+  <br><br>
+  The important result was the placement density. All 7142 instances got placed with 0 unplaced, including the 2 fixed SRAMs, and the placement density came out to 51.27%, which is 103,050 um^2 of standard cells in 200,996 um^2 of available core area. That's right around the 50% target from the floorplan, and the 103,050 um^2 of standard cells lines up with the 102,636.70 um^2 from the synthesis area report, so the floorplan math held up. The available area came out a little under the 205,273 um^2 I planned for, which is why it ended up just over 50% instead of exactly 50%.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-placement-density.png" alt="Innovus checkPlace output showing 51.27% placement density" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Placement density of 51.27% after placing the standard cells</figcaption>
+  </figure>
 </div>
 </details>
 
