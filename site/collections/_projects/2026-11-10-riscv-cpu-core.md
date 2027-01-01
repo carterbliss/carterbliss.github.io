@@ -3787,5 +3787,35 @@ These bug hunts were run with random testing on a provided CPU with known bugs t
 
 ### Physical Design
 
-Still writing it long
+#### Flow Completion
+
+<figure style="margin:16px 0; text-align:center;">
+  <img src="/images/riscv-syn-flow-summary.png" alt="Synthesis flow_summary.log with every step OK" style="width:100%; max-width:600px; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Synthesis flow summary, every step completed OK</figcaption>
+</figure>
+
+<figure style="margin:16px 0; text-align:center;">
+  <img src="/images/riscv-apr-flow-summary.png" alt="Place-and-route flow_summary.log with every step OK" style="width:100%; max-width:540px; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Place-and-route flow summary, every step completed OK</figcaption>
+</figure>
+
+#### Signoff
+
+<figure style="margin:16px 0; text-align:center;">
+  <img src="/images/riscv-drc-clean.png" alt="Pegasus DRC results with 0 errors" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">DRC clean, 0 results (density checks waived)</figcaption>
+</figure>
+
+<figure style="margin:16px 0; text-align:center;">
+  <img src="/images/riscv-lvs-final.png" alt="Final LVS results with only the 2 SRAM exclusion mismatches" style="width:100%; max-width:760px; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Final LVS, no shorts, opens, or net mismatches, with only the 2 expected SRAM exclusion mismatches left</figcaption>
+</figure>
+
+#### Final Layout
+
+<figure style="margin:16px 0; text-align:center;">
+  <img src="/images/riscv-final-layout.png" alt="Final chip_top layout in Virtuoso" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Final chip_top layout in Virtuoso</figcaption>
+</figure>
+
 {% endraw %}
