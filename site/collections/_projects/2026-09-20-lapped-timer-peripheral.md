@@ -97,8 +97,6 @@ The peripheral exposes a 6-register memory-mapped I/O interface so SCOMP instruc
 
 ## Outcome
 
-The peripheral runs correctly on hardware, passing all 8 assembly test cases including the back-to-back command cases designed to stress the clock domain crossing logic. [FPGA board photos to be added.]
-
 <figure style="margin:16px 0; text-align:center;">
   <div style="position:relative; width:100%; padding-bottom:56.25%; height:0; overflow:hidden; border-radius:8px; border:1px solid #30363d;">
     <iframe src="https://www.youtube.com/embed/4KFStB7iOlQ" title="Lap Timer Peripheral demo" style="position:absolute; top:0; left:0; width:100%; height:100%; border:0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
