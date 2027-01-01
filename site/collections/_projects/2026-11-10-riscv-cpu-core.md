@@ -3741,49 +3741,7 @@ The final test plan shows every test that passed, along with the random testing,
 
 #### Bug Hunt
 
-These bug hunts were run with random testing on a provided CPU with known bugs that I had to debug, which is different from mine. For each bug, the random instance is the failure the random testing caught on its own. Then for the reproduced instance, I analyzed the random program from that same seed, reproduced the failure with a minimized directed test, and debugged it in Cadence SimVision.
-
-| Bug | Seed | Trigger | Observed behavior |
-| --- | --- | --- | --- |
-| 1 | 1140002485 | A beq right after a lw that loads one of the beq's source registers | The beq compares using the register's old value from before the load, so the branch goes the wrong way |
-| 2 | 2126479426 | A lw or sw where adding the low 8 bits of the base register and the offset produces a carry | The address comes out 0x100 lower than it should, so the load or store uses the wrong memory word |
-| 3 | 969678978 | A lw immediately after a sw, where the two addresses are different but have the same low 6 bits | The lw puts the sw's data into the destination register instead of the value read from memory |
-
-**Bug 1**
-
-<figure style="margin:16px 0;">
-  <img src="/images/riscv-bug1-random.png" alt="SimVision waveform of the random instance of bug 1" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #1 in SimVision. The beq right after lw x30 is taken using x30's old value of 0, so the CPU skips the stores and halts early.</figcaption>
-</figure>
-
-<figure style="margin:16px 0;">
-  <img src="/images/riscv-bug1-repro.png" alt="SimVision waveform of the reproduced instance of bug 1" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #1 in SimVision. In the minimized test, the beq reads x3 as 0 instead of the 5 just loaded, so the branch is taken and x10 never gets set.</figcaption>
-</figure>
-
-**Bug 2**
-
-<figure style="margin:16px 0;">
-  <img src="/images/riscv-bug2-random.png" alt="SimVision waveform of the random instance of bug 2" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #2 in SimVision. lw x5, 1853(x5) accesses word 0x185 instead of 0x1C5, 0x100 too low, so the wrong value gets loaded.</figcaption>
-</figure>
-
-<figure style="margin:16px 0;">
-  <img src="/images/riscv-bug2-repro.png" alt="SimVision waveform of the reproduced instance of bug 2" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #2 in SimVision. The minimized lw also lands 0x100 too low, since the carry out of bit 7 in the address is dropped.</figcaption>
-</figure>
-
-**Bug 3**
-
-<figure style="margin:16px 0;">
-  <img src="/images/riscv-bug3-random.png" alt="SimVision waveform of the random instance of bug 3" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #3 in SimVision. The lw right after a sw gets the store's data (0) instead of what memory returned, so the next addi gives the wrong x1.</figcaption>
-</figure>
-
-<figure style="margin:16px 0;">
-  <img src="/images/riscv-bug3-repro.png" alt="SimVision waveform of the reproduced instance of bug 3" style="width:100%; border-radius:8px; border:1px solid #30363d;">
-  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #3 in SimVision. In the minimized test, x2 gets the sw's data 0xFFFFFD69 instead of the loaded value, since both addresses match in their low 6 bits.</figcaption>
-</figure>
+The bug hunt results, with the bugs found by random testing on a provided CPU and how I reproduced and debugged each one in SimVision: <a href="/riscv-bug-hunt" style="color:#58a6ff;">RISC-V CPU Bug Hunt</a>
 
 ### Physical Design
 

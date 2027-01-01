@@ -1,0 +1,129 @@
+---
+title: RISC-V CPU Bug Hunt
+subtitle: Silicon Jackets - DV Onboarding Bug Hunt Results
+layout: testplan
+---
+{% raw %}
+<style>
+.tp { color: #c9d1d9; font-size: 15px; line-height: 1.65; }
+.tp a { color: #58a6ff; }
+.tp h2 { margin: 48px 0 16px; padding-bottom: 8px; border-bottom: 1px solid #30363d; color: #e6edf3; }
+.tp h3 { margin: 28px 0 12px; color: #e6edf3; font-size: 18px; }
+.tp h4 { margin: 20px 0 8px; color: #8b949e; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; }
+.tp p { margin: 0 0 12px; }
+.tp code { font-size: 13px; }
+.tp :not(pre) > code { background: #161b22; border: 1px solid #30363d; border-radius: 4px; padding: 1px 5px; color: #e6edf3; }
+
+.tp-back { display: inline-block; margin-bottom: 20px; font-size: 14px; text-decoration: none; }
+
+.tp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 8px 0 28px; }
+.tp-stat { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px 18px; }
+.tp-stat .num { display: block; font-size: 28px; font-weight: 700; color: #e6edf3; line-height: 1.1; }
+.tp-stat .num.ok { color: #3fb950; }
+.tp-stat .num.bug { color: #f0883e; }
+.tp-stat .lbl { display: block; margin-top: 6px; font-size: 13px; color: #8b949e; }
+
+.tp-toc { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px 22px; margin-bottom: 12px; }
+.tp-toc strong { color: #e6edf3; }
+.tp-toc ol { margin: 8px 0 0; padding-left: 20px; }
+.tp-toc li { margin: 4px 0; }
+.tp-toc a { text-decoration: none; }
+
+.tp-table { display: block; max-width: 100%; overflow-x: auto; margin: 0 0 16px; border: 1px solid #30363d; border-radius: 8px; }
+.tp table { width: 100%; border-collapse: collapse; font-size: 14px; color: #c9d1d9; }
+.tp table th { background: #161b22; color: #e6edf3; font-size: 13px; font-weight: 600; text-align: left; padding: 10px 12px; border: none; border-bottom: 1px solid #30363d; white-space: nowrap; }
+.tp table td { padding: 9px 12px; border: none; border-bottom: 1px solid #21262d; vertical-align: top; font-size: 14px; }
+.tp table tr { background: #0d1117; }
+.tp table tr:nth-child(even) { background: #0f141b; }
+.tp table tr:last-child td { border-bottom: none; }
+
+.tp-badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tp-badge.pass { background: rgba(63,185,80,0.15); color: #3fb950; border: 1px solid rgba(63,185,80,0.4); }
+.tp-badge.bug { background: rgba(240,136,62,0.15); color: #f0883e; border: 1px solid rgba(240,136,62,0.4); }
+.tp-badge.tag { background: rgba(88,166,255,0.12); color: #58a6ff; border: 1px solid rgba(88,166,255,0.35); }
+
+.tp details { border: 1px solid #30363d; border-radius: 8px; margin-bottom: 10px; background: #161b22; overflow: hidden; }
+.tp summary { padding: 13px 18px; font-size: 15px; font-weight: 600; color: #e6edf3; cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; user-select: none; }
+.tp summary::-webkit-details-marker { display: none; }
+.tp summary::before { content: '\25B6'; font-size: 11px; color: #58a6ff; transition: transform 0.2s ease; flex-shrink: 0; }
+.tp details[open] > summary::before { transform: rotate(90deg); }
+.tp details[open] > summary { border-bottom: 1px solid #30363d; }
+.tp summary .tp-name { font-family: monospace; color: #c9d1d9; font-weight: 500; }
+.tp summary .tp-badge { margin-left: auto; }
+.tp .tp-body { padding: 16px 20px; background: #0d1117; }
+.tp .tp-body > *:last-child { margin-bottom: 0; }
+
+.tp pre { margin: 0 0 16px !important; border: 1px solid #30363d; border-radius: 8px; overflow-x: auto; font-size: 13px !important; line-height: 1.55 !important; }
+.tp pre code.hljs { padding: 16px !important; background: #161b22; }
+.tp pre.tp-log { background: #010409; padding: 14px 16px; color: #8b949e; white-space: pre; }
+.tp pre.tp-log code { background: none; border: none; padding: 0; color: inherit; }
+
+.tp ul.tp-setup { margin: 0 0 12px; padding-left: 20px; }
+.tp ul.tp-setup li { margin: 3px 0; }
+.tp .tp-callout { border-left: 3px solid #58a6ff; background: #161b22; padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 0 0 16px; }
+.tp .tp-callout.bug { border-left-color: #f0883e; }
+.tp .tp-kv { display: grid; grid-template-columns: 200px 1fr; gap: 6px 16px; margin: 0 0 16px; }
+.tp .tp-kv dt { color: #8b949e; font-weight: 600; }
+.tp .tp-kv dd { margin: 0; }
+@media (max-width: 640px) { .tp .tp-kv { grid-template-columns: 1fr; } .tp .tp-kv dd { margin-bottom: 8px; } }
+</style>
+
+<div class="tp">
+
+<a class="tp-back" href="/project/riscv-cpu-core">&larr; Back to the RV32I RISC-V CPU Core project</a>
+
+<div class="tp-stats">
+  <div class="tp-stat"><span class="num bug">3</span><span class="lbl">Bugs found with random testing</span></div>
+  <div class="tp-stat"><span class="num ok">3/3</span><span class="lbl">Bugs reproduced with a minimized directed test</span></div>
+  <div class="tp-stat"><span class="num">SimVision</span><span class="lbl">Used to debug each failure</span></div>
+</div>
+
+<p>These bug hunts were run with random testing on a provided CPU with known bugs that I had to debug, which is different from mine. For each bug, the random instance is the failure the random testing caught on its own. Then for the reproduced instance, I analyzed the random program from that same seed, reproduced the failure with a minimized directed test, and debugged it in Cadence SimVision.</p>
+
+<h2 id="summary">Summary</h2>
+
+<div class="tp-table"><table>
+<tr><th>Bug</th><th>Seed</th><th>Trigger</th><th>Observed behavior</th></tr>
+<tr><td>1</td><td>1140002485</td><td>A beq right after a lw that loads one of the beq's source registers</td><td>The beq compares using the register's old value from before the load, so the branch goes the wrong way</td></tr>
+<tr><td>2</td><td>2126479426</td><td>A lw or sw where adding the low 8 bits of the base register and the offset produces a carry</td><td>The address comes out 0x100 lower than it should, so the load or store uses the wrong memory word</td></tr>
+<tr><td>3</td><td>969678978</td><td>A lw immediately after a sw, where the two addresses are different but have the same low 6 bits</td><td>The lw puts the sw's data into the destination register instead of the value read from memory</td></tr>
+</table></div>
+
+<h2 id="bug1">Bug 1</h2>
+
+<figure style="margin:16px 0;">
+  <img src="/images/riscv-bug1-random.png" alt="SimVision waveform of the random instance of bug 1" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #1 in SimVision. The beq right after lw x30 is taken using x30's old value of 0, so the CPU skips the stores and halts early.</figcaption>
+</figure>
+
+<figure style="margin:16px 0;">
+  <img src="/images/riscv-bug1-repro.png" alt="SimVision waveform of the reproduced instance of bug 1" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #1 in SimVision. In the minimized test, the beq reads x3 as 0 instead of the 5 just loaded, so the branch is taken and x10 never gets set.</figcaption>
+</figure>
+
+<h2 id="bug2">Bug 2</h2>
+
+<figure style="margin:16px 0;">
+  <img src="/images/riscv-bug2-random.png" alt="SimVision waveform of the random instance of bug 2" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #2 in SimVision. lw x5, 1853(x5) accesses word 0x185 instead of 0x1C5, 0x100 too low, so the wrong value gets loaded.</figcaption>
+</figure>
+
+<figure style="margin:16px 0;">
+  <img src="/images/riscv-bug2-repro.png" alt="SimVision waveform of the reproduced instance of bug 2" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #2 in SimVision. The minimized lw also lands 0x100 too low, since the carry out of bit 7 in the address is dropped.</figcaption>
+</figure>
+
+<h2 id="bug3">Bug 3</h2>
+
+<figure style="margin:16px 0;">
+  <img src="/images/riscv-bug3-random.png" alt="SimVision waveform of the random instance of bug 3" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Random instance of bug #3 in SimVision. The lw right after a sw gets the store's data (0) instead of what memory returned, so the next addi gives the wrong x1.</figcaption>
+</figure>
+
+<figure style="margin:16px 0;">
+  <img src="/images/riscv-bug3-repro.png" alt="SimVision waveform of the reproduced instance of bug 3" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+  <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Reproduced instance of bug #3 in SimVision. In the minimized test, x2 gets the sw's data 0xFFFFFD69 instead of the loaded value, since both addresses match in their low 6 bits.</figcaption>
+</figure>
+
+</div>
+{% endraw %}
