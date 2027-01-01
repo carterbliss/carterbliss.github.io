@@ -3435,7 +3435,19 @@ if {$::config::INTERACTIVE} {
 <details>
 <summary>Clock Gating</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> Clock gating is a way to save dynamic power by shutting off the clock to registers when they aren't being written. Normally every flip-flop gets clocked every single cycle even if its value isn't changing, and all that switching burns power. A clock gate sits in front of a group of registers and only lets the clock through when their enable is on. The catch is that it doesn't help slack, it adds a new timing check, since the enable signal has to arrive at the clock gate before the clock edge does.
+  <br><br>
+  There's just one simple command in Design Compiler to enable clock gating: <code>compile_ultra -no_autoungroup -no_boundary_optimization -gate_clock</code>
+  <br><br>
+  To figure out the actual clock gate instantiations, I investigated the netlist and the PDK. Part of the PDK includes our liberty file, which defines timing information for the cells that we use in our design. One such library is located at the sky130 typical typical .lib files, for 9T, etc. Looking through it, the clock gating cells are ICGX1, ICGX2, ICGX4, ICGPRECX1, ICGPRECX2, and ICGPRECX4, all prefixed by ICG (integrated clock gating).
+  <br><br>
+  Once I verified these clock gates, I ran the flow to completion with clock gating enabled. I also found one instance of a clock gate in the design and checked how many times it's used, which was ICGPRECX1, used 32 times. To look at the timing of one of them, I added a -to flag to report_timing pointing at the enable pin of the latch in one of the clock gate instances, cpu/u_fetch/clk_gate_pc_o_reg/latch.
+  <br><br>
+  After clock gating, the WNS went from -0.675 ns to -6.355 ns and the TNS went from -633.869 ns to -3888.732 ns, so timing got a lot worse. The report below shows why. The enable for the pc register's clock gate comes all the way from the instruction SRAM, through decode, the ALU, and fetch, arriving at 10.185 ns, but since it has to be ready before the clock reaches the gate, it's required by 4.368 ns, so that one path misses by 5.817 ns. Every gated register group adds another one of these tight enable paths, which is why the TNS went up so much. So clock gating saves power, but on a design with long single-cycle paths like this one, it costs a lot of timing.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-clock-gate-timing.png" alt="Innovus timing report to the enable pin of the pc register clock gate" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Timing report to the enable of the pc register's clock gate, missing by 5.817 ns</figcaption>
+  </figure>
 </div>
 </details>
 
