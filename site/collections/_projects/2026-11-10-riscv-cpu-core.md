@@ -2934,14 +2934,105 @@ endmodule: cpu_tb_top</code></pre>
 <div class="code-description">
   <strong>Approach:</strong> Following functional verification of the CPU, I then transitioned to the final stage of the design process, which was the physical design stage. To achieve this, I interfaced with EDA tools including Synopsys Design Compiler, Cadence Innovus (and legacy UI?), Pegasus, and Tcl to glue all the EDA's together in one coherent flow.  
   <br><br>
-  Place-and-route was completed using Cadence Innovus. SRAM macros were placed manually with halos (keepout margins) rather than left to the auto-placer, since macro placement has an outsized effect on routing congestion and timing at this utilization. The core was targeted at 50% utilization to leave enough routing headroom around the macros, and I built the power rings to distribute VDD/VSS before clock tree synthesis (CTS). After CTS, I ran final signoff checks in Cadence Pegasus, closing the design with zero DRC and zero LVS violations through debugging in innovus. 
+  
+  The flow was treated to align with the process as if it were a real chip tapeout. Synthesis and PnR were both completed using Cadence Innovus, with custom modifications such as macro placing, power rings, and clock gating for improved slack. Once, the GDS file was outputted, I ran final signoff checks in Cadence Pegasus, debugging and closing the design with zero DRC and zero LVS violations through in innovus. 
 </div>
 
 <details>
 <summary>Synthesis</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> Synthesis is essentially where our RTL is synthesized and generated into a netlist (typically a ...gate.v file). The netlist is then a list of all the logic gates used in a design and how they are connected, nothing about their actual physical implementation (how far apart they are, floorplanning, etc), just that they exist. Netlists are then used to generate the chip layout which then is used to perform static timing analysis (STA).
+  <br><br>
+  In the synthesis, the majority of it was automated through Design Compiler's algorithms. The cells were mapped from the SkyWater Sky130 library (the custom one at Silicon Jackets), and the majority of the Tcl was already configured completely to synthesize.
+  <br><br>
+  Because all the files to run the flow are extensive, and I only modified a few steps to assist synthesis, I'm instead going to focus on the most meaningful files. First, the flow interacts with a get_rtl.py, which gathers the RTL source files for the design so the flow knows what to read in, then uses the script synthesis.tcl to glue together all the steps of the tcl script. synthesis.tcl sources config.tcl and then runs each of the step files below in order, from initialization and reading the library and RTL, to constraints, compile, reports, and writing out the netlist, with each step only running if it's turned on in the config.
+  <br><br>
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-syn-steps.png" alt="Step Tcl files called by synthesis.tcl" style="width:100%; max-width:280px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">The step files that synthesis.tcl runs</figcaption>
+  </figure>
+  Then there's the config.tcl, which is used to configure all the relative design and environment setups. It also holds the on/off switches for each step in synthesis.tcl, like LIBRARY, READ, CONSTRAINTS, COMPILE, DFT, and REPORT, so steps can be turned on or off without touching the script itself. DFT was turned off for this run, which is why it doesn't show up in the flow summary.
+  <br><br>
+  I then ran SJapr syn to run the synthesis and confirmed its output in flow_summary.log, which shows every step finishing OK, with compile taking the longest at 253s.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-syn-flow-summary.png" alt="flow_summary.log showing every synthesis step OK" style="width:100%; max-width:600px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">flow_summary.log after running synthesis</figcaption>
+  </figure>
 </div>
+<pre><code class="language-tcl">#=============================================================================#
+#                              Load Flow Config                               #
+#=============================================================================#
+source "$::env(SCRIPTS)/config.tcl"
+
+#=============================================================================#
+#                               Initialization                                #
+#=============================================================================#
+sj_run_step step_init_synthesis
+
+#=============================================================================#
+#                         Read technology library                             #
+#=============================================================================#
+if {$::config::LIBRARY} {
+    sj_run_step step_define_library
+}
+
+#=============================================================================#
+#                            Read design RTL                                  #
+#=============================================================================#
+if {$::config::READ} {
+    sj_run_step step_read_rtl
+}
+
+#=============================================================================#
+#                           Set design environment                            #
+#=============================================================================#
+if {$::config::ENVIRONMENT} {
+    sj_run_step step_environment
+}
+
+#=============================================================================#
+#                           Set design constraints                            #
+#=============================================================================#
+if {$::config::CONSTRAINTS} {
+    sj_run_step step_constraints
+}
+
+#=============================================================================#
+#                                  Compile                                    #
+#=============================================================================#
+if {$::config::COMPILE} {
+    sj_run_step step_compile
+}
+
+#=============================================================================#
+#                                DFT Insertion                                #
+#=============================================================================#
+if {$::config::DFT} {
+    sj_run_step step_dft
+}
+
+#=============================================================================#
+#                       Analyze and resolve design problems                   #
+#=============================================================================#
+if {$::config::REPORT} {
+    sj_run_step step_report
+}
+
+#=============================================================================#
+#          Dump gate level netlist, final DDC file and Test protocol          #
+#=============================================================================#
+if {$::config::DUMP} {
+    sj_run_step step_write_outputs
+}
+
+#=============================================================================#
+#                                    Exit                                     #
+#=============================================================================#
+if {$::config::INTERACTIVE} {
+    sj_end_collection
+} else {
+    exit
+}</code></pre>
 </details>
 
 <details>
