@@ -1,7 +1,7 @@
 ---
 date: 2026-09-20
 title: Lapped Timer Peripheral
-subtitle: ECE 2031: Digital Design Lab – VHDL & FPGA
+subtitle: "ECE 2031: Digital Design Lab – VHDL & FPGA"
 image: '/images/project-2.jpg'
 ---
 
