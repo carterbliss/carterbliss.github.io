@@ -3454,7 +3454,13 @@ if {$::config::INTERACTIVE} {
 <details>
 <summary>Cell Swapping</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> Still, the timing isn't at its best it can be. This leads to the usage of cell swapping: swapping slower cells with faster ones, with tradeoffs of power and area. For this, I swapped the standard cells to the high speed (HS) version of the library at each of the timing corners, SS (slow slow), TT (typical typical), and FF (fast fast).
+  <br><br>
+  A corner is a combination of conditions that change how fast a chip behaves. SS has slow NMOS and PMOS at low voltage and high temperature, TT is the nominal, expected average behavior, and FF has fast NMOS and PMOS at high voltage and low temperature. Checking all three makes sure the design works across the worst case, typical, and best case silicon.
+  <br><br>
+  I first modified the code in step_define_library.tcl, which sets up the libraries for each corner. I added "HS_" prefixes to all the name instances of ff, tt, and ss, and for target_library and link_library I added the prefixes there too and linked the path to all the high speed dbs. Then I reran synthesis to generate the new netlist with the faster cells and ran the flow to completion again.
+  <br><br>
+  After cell swapping, the WNS went from -6.355 ns to -5.19 ns (improved by 1.165 ns) and the TNS went from -3888.732 ns to -3810.696 ns (improved by 78.036 ns). It helped, but the worst paths still fail since the SRAM delay and the long single-cycle paths are still there, and faster cells only shave off part of that.
 </div>
 </details>
 
