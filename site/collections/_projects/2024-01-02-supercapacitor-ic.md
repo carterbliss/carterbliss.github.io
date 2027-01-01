@@ -3,7 +3,6 @@ date: 2026-03-26
 title: Supercapacitor IC
 subtitle: Circuit Design – Power Electronics
 image: '/images/hasp-balloon.jpg'
-featured: 3
 ---
 
 ## Overview
