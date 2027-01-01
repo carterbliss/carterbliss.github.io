@@ -3038,8 +3038,278 @@ if {$::config::INTERACTIVE} {
 <details>
 <summary>Floorplanning</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> Once we've synthesized and have a fully generated netlist, we move onto the place-and-route portion of the flow. The first part is floorplanning: establishing the shape and size of the die and determining where the macros will be placed on it.
+  <br><br>
+  Before placing cells, I needed to figure out how much silicon area the macros would take on the die. Luckily this was reported from synthesis in the area report from Design Compiler, which breaks down the combinational, noncombinational, and macro area of chip_top.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-syn-area.png" alt="Design Compiler area report for chip_top" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Area report for chip_top from synthesis</figcaption>
+  </figure>
+  The requirement wanted core utilization of 50% of the floorplan, meaning I'll have to custom assign the dimensions in the floorplan Tcl script. By reading online, the SRAM dimensions are 387.870 by 306.775 microns. There is also a halo of 21 microns that extends on each side of the SRAM, so placing two of these macros means setting the dimensions big enough to fit both SRAMs with their halos, plus double the standard cell area to hit 50% utilization. I also made the core twice as wide as it is tall so both SRAMs could sit side by side.
+  <br><br>
+  Calculations:
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">Total cell area = combinational + noncombinational + macro
+Std_cell_area = Total cell area - Macro/Black Box area
+  = 337,930.28 - 235,293.58 = 102,636.70 micrometers^2
+SRAM with halo = (387.87 + 42) * (306.775 + 42) = 149,927.71 micrometers^2
+SRAM total = 149,927.71 * 2 = 299,855.42 micrometers^2
+Non-macro core area = std_cell_area / 0.5 = 205,273.41 micrometers^2
+Core area = sum = 505,128.83 micrometers^2
+w = 2h, so 2h^2 = 505,128.83; h = 502.56, w = 1005.12 micrometers
+Core ~= 505,129 micrometers^2</pre>
+  For the placement, I put both SRAMs side by side at the same height, with the data memory at (20, 80) and the instruction memory at (467.87, 80). Keeping them lined up at the same y pushes all the macro area to one side of the die, which leaves one big open region on the right and across the top for the standard cells instead of splitting them up into small pockets. The 20 and 80 micron offsets keep the SRAMs and their halos clear of the core offsets and the core power ring on the edges, and the gap between the two SRAMs leaves room for their halos and the block ring to fit between them.
+  <br><br>
+  After the macros are placed, the floorplan script also sets up the power plan. The core power ring goes around the edge of the core on met4 and met5, with VSS on the outside and VDD on the inside, and a block ring goes around both SRAMs as one group. These rings are conductive metal that carry VDD and VSS around the core and the macros, so power can get to everything without a big voltage drop. Then sroute connects the rings to the SRAM power pins and standard cell rows, and power stripes are added every 40 microns, vertical on met4 and horizontal on met5, to make a grid across the whole core. Lastly, the input pins get spread along the left side and the output pins along the right.
 </div>
+<pre><code class="language-tcl"># ===== Floorplan ===== #
+
+## Chip Dimension
+### TODO adjust to more appropriate values
+### heads up: these variables aren't magic!
+### make sure you pass them to the appropriate command.
+set x_dim 1005.12
+set y_dim 502.56
+
+## Core Offsets
+### Sets an offset on where standard cells can be placed.
+### This prevents the tools from placing cells under
+### the design's power rings on the edges of the floorplan
+set left_offset     9.6
+set right_offset    9.6
+set top_offset      9.6
+set bottom_offset   9.6
+
+# FloorPlan Cmd.
+#floorPlan -site CoreSite \
+# -s $x_dim $y_dim \
+# $left_offset $right_offset $bottom_offset $top_offset
+## TODO is this using the right variables?
+floorPlan -site CoreSite -adjustToSite \
+    -s $x_dim $y_dim \
+    $left_offset $bottom_offset $right_offset $top_offset
+
+# Set Design Mode
+setDesignMode -process 130 -topRoutingLayer 5
+
+### ===== Place Blocks ===== #
+# Edit halo around every block
+## TODO are the values for these macro names right?
+## reference chip_top.sv
+set macro_name_1 data_memory/u_sram
+set macro_name_2 instruction_memory/u_sram
+
+## TODO place blocks in an appropriate location (not 0,0!)
+placeInstance $macro_name_1 20.0 80.0 -fixed
+placeInstance $macro_name_2 467.87 80.0 -fixed
+
+# add block halos
+addHaloToBlock {21 21 21 21} $macro_name_1
+addHaloToBlock {21 21 21 21} $macro_name_2
+
+# ===== Power Plan ===== #
+# ===== Define Global Nets ===== #
+globalNetConnect VDD \
+    -type pgpin \
+    -pin VDD \
+    -inst *
+globalNetConnect VSS \
+    -type pgpin \
+    -pin VSS \
+    -inst *
+globalNetConnect VDD \
+    -type tiehi \
+    -all \
+  -override \
+  -verbose
+globalNetConnect VSS \
+    -type tielo \
+    -all \
+  -override \
+  -verbose
+
+# SRAM GNC Rules
+  globalNetConnect VSS \
+    -type pgpin \
+    -pin vgnd \
+    -inst *
+  globalNetConnect VSS \
+    -type pgpin \
+    -pin vnb \
+    -inst *
+
+  globalNetConnect VDD \
+    -type pgpin \
+    -pin vpwrm \
+    -inst *
+  globalNetConnect VDD \
+    -type pgpin \
+    -pin vpwrp \
+    -inst *
+  globalNetConnect VDD \
+    -type pgpin \
+    -pin vpwra \
+    -inst *
+  globalNetConnect VDD \
+    -type pgpin \
+    -pin vpb \
+    -inst *
+
+# ===== Pre Process ===== #
+set sprCreateIeRingNets {}
+set sprCreateIeRingLayers {}
+set sprCreateIeRingWidth 1.0
+set sprCreateIeRingSpacing 1.0
+set sprCreateIeRingOffset 1.0
+set sprCreateIeRingThreshold 1.0
+set sprCreateIeRingJogDistance 1.0
+
+# ===== Core Power Ring=====  #
+setAddRingMode -stacked_via_top_layer met5
+setAddRingMode -stacked_via_bottom_layer met1
+
+#copy example. vssd1 on outside, vccd1 on inside
+addRing \
+    -center 1 \
+    -type core_rings -follow io \
+    -jog_distance 0.4 \
+    -threshold 0.4 \
+    -nets {VSS VDD} \
+    -layer {bottom met5 top met5 right met4 left met4} \
+    -width 6.4 \
+    -spacing 3.2 \
+    -offset 0
+
+# ===== Block Power Ring=====  #
+
+## TODO refer to part 2.3b
+createInstGroup group_SRAMs
+addInstToInstGroup group_SRAMs data_memory/u_sram
+addInstToInstGroup group_SRAMs instruction_memory/u_sram
+selectObjByProp Instance {group==group_SRAMs}
+
+## TODO part 2.3c
+addRing \
+    -around cluster \
+    -type block_rings \
+    -jog_distance 0.4 \
+    -nets {VDD VSS} \
+    -layer {bottom met5 top met5 right met4 left met4} \
+    -width 6.2 \
+    -spacing 3.2 \
+    -offset 5
+## ^^ more flags here
+
+
+## deselect macro groups
+deselectAll
+
+# ===== Route Power Wires =====  #
+sroute \
+  -connect { floatingStripe padPin padRing corePin  } \
+    -layerChangeRange { met1 met5 } \
+    -padPinPortConnect { allPort oneGeom } \
+    -stripeSCpinTarget { stripe blockring padring ring ringpin blockpin } \
+    -blockPin useLef \
+    -allowJogging 1 \
+    -crossoverViaLayerRange { met1 met5 } \
+    -allowLayerChange 1 \
+    -targetViaLayerRange { met1 met5 } \
+    -nets { VDD VSS }
+
+sroute -connect { blockPin } \
+       -layerChangeRange { met3 met5 } \
+       -nets { VDD VSS } \
+       -blockPinTarget { nearestRingStripe nearestTarget } \
+       -allowLayerChange 1 \
+       -blockPinLayer { met3 }
+
+
+# ===== Power Grid =====  #
+setAddStripeMode \
+ -stacked_via_top_layer met5 \
+ -stacked_via_bottom_layer met1 \
+ -allow_jog {padcore_ring block_ring}
+ #-break_at {block_ring}
+
+set minDis 16
+
+set M2_Width 2
+set M2_Offset [expr {$M2_Width/-2}]
+set M2_Dis [expr {4*$minDis}]
+set M2_Spacing [expr {$M2_Dis/2-$M2_Width}]
+set M3_Width 2
+set M3_Offset [expr {$M3_Width/-2}]
+set M3_Dis [expr {4*$minDis}]
+set M3_Spacing [expr {$M3_Dis/2-$M3_Width}]
+#
+### Many of these numbers are pulled directly
+### From the openframe example project
+set M4_Width 6.4
+set M4_Offset [expr {$M4_Width/-2}]
+set M4_Dis 40
+set M4_Spacing 3.2
+
+set M5_Width 6.4
+set M5_Offset [expr {$M5_Width/-2}]
+set M5_Dis 40
+set M5_Spacing 3.2
+
+
+addStripe \
+    -nets {VDD VSS} \
+    -layer met4 \
+    -direction vertical \
+    -width 6.4 \
+    -spacing 3.2 \
+    -set_to_set_distance 40 \
+    -xleft_offset $M4_Offset \
+    -switch_layer_over_obs false \
+    -max_same_layer_jog_length 2 \
+    -padcore_ring_top_layer_limit met5 \
+    -padcore_ring_bottom_layer_limit met1 \
+    -block_ring_top_layer_limit met5 \
+    -block_ring_bottom_layer_limit met1 \
+    -use_wire_group 0 \
+    -snap_wire_center_to_grid None
+
+# Layer M5
+setAddStripeMode \
+ -stacked_via_top_layer met5 \
+ -stacked_via_bottom_layer met1 \
+ -allow_jog none
+ #-break_at {block_ring}
+addStripe \
+    -nets {VDD VSS} \
+    -layer met5 \
+    -direction horizontal \
+    -width 6.4 \
+    -spacing 3.2 \
+    -set_to_set_distance 40 \
+    -ybottom_offset $M5_Offset \
+    -merge_stripes_value $M5_Width \
+    -max_same_layer_jog_length 6 \
+    -padcore_ring_top_layer_limit met5 \
+    -padcore_ring_bottom_layer_limit met4 \
+    -block_ring_top_layer_limit met5 \
+    -block_ring_bottom_layer_limit met4
+    #-extend_to design_boundary \
+# Remove routing blockage
+##deleteRouteBlk -all
+
+# ===== Spread Pins ===== #
+# moved to the end of the file to avoid conflicting with power stripes
+set pins_to_spread_in [dbget [dbget top.terms.isOutput 0 -p].name]
+set pins_to_spread_out [dbget [dbget top.terms.isOutput 1 -p].name]
+
+#input pins
+
+editPin -spreadType SIDE -side RIGHT \
+    -layerH met4 -layerV met3 \
+    -pin $pins_to_spread_out -fixOverlap 1
+
+editPin -spreadType SIDE -side LEFT \
+    -layerH met4 -layerV met3 \
+    -pin $pins_to_spread_in -fixOverlap 1</code></pre>
 </details>
 
 <details>
