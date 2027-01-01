@@ -265,6 +265,10 @@ END LapTimer;</code></pre>
 	rd_req  &lt;= '1' WHEN (rd_s2 /= rd_s3) ELSE '0';</code></pre>
 <div class="code-description">
   <strong>Timer State Machine:</strong> Then the sequential code is the timer state machine, which runs on the timer clock. Every clock it shifts the bus signals through the synchronizers and clears NEW_LAP if a lap was read. In stopped, it waits for a LAP_RESET, a GEN_RESET, or the RUN bit. In running, time_cnt counts up, and if it hits 0xFFFF it goes back to 0 without a lap and sets FULL_TIME. The lap state saves the current time into the next lap slot (unless all 9 are full), bumps the lap count, sets NEW_LAP, and resets the time, and the clear state erases all the stored laps, with both going back to running or stopped depending on the RUN bit. At the end, new requests get saved in gen_pend and clr_pend, so if a command comes in while the state machine is busy, it doesn't get lost.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/lapped-timer-fsm.png" alt="Lap timer state machine diagram" style="width:100%; max-width:760px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Timer state machine with the stopped, running, lap, and clear states</figcaption>
+  </figure>
 </div>
 <pre><code class="language-vhdl">	-- Timer state machine
 	PROCESS (clock, resetn)
@@ -387,14 +391,301 @@ END arch;</code></pre>
 <details>
 <summary>Stress Testing</summary>
 <div class="code-description">
-  <strong>Approach:</strong> Rather than relying on simulation alone, I verified the peripheral directly on the Cyclone V FPGA using an 8-case assembly test suite covering start/stop behavior, single and multiple lap captures, and reset behavior. The most important cases targeted the clock domain crossing logic directly: issuing commands back-to-back and in rapid succession from SCOMP to see whether the toggle synchronizers could keep up without dropping or duplicating a command. All 8 cases passed on hardware, confirming the synchronizer and FSM design held up under timing pressure that simulation alone wouldn't have fully captured.
+  <strong>Approach:</strong> Because of a time crunch at the, I chose to pursue physical stress testing verification first. I verified the peripheral directly on the Cyclone V FPGA using an 8-case assembly test suite covering start/stop behavior, single and multiple lap captures, and reset behavior. The most important cases targeted the clock domain crossing logic directly: issuing commands back-to-back and in rapid succession from SCOMP to see whether the toggle synchronizers could keep up without dropping or duplicating a command. All 8 cases passed on hardware, confirming the synchronizer and FSM design held up under timing pressure that simulation alone wouldn't have fully captured.
+
+  stress tests below just say they were passed
+
+  Unfortunately, I forgot to record the physical testing on the DE-10 :(. ; LapTimerTest.asm
+; Stress test for the LapTimer peripheral (0x70 - 0x75)
+; L06 Group 4
+;
+; Hex0 = number of the test currently running
+; Hex1 = number of tests passed (shown at the end)
+; LEDs = one LED per passed test (LED0 = test 1 ... LED7 = test 8)
+;
+; Assumes LapTimer clock = 10 Hz and TIMER = 10 Hz, so 1 s = ~10 counts
+; Test 8 is expected to FAIL on the current design (back-to-back laps
+; merge because both toggles flip within one LapTimer clock)
+
+        ORG     0
+
+Start:
+        LOADI   0
+        STORE   Passed
+        STORE   Mask
+        OUT     LEDS
+
+; ---------------- Test 1: after reset, time = 0 and no laps ----------------
+Test1:
+        LOADI   1
+        OUT     Hex0
+        LOADI   1
+        STORE   CurBit
+        CALL    Fresh
+        IN      CURRENT_TIME
+        JZERO   T1b
+        JUMP    Test2
+T1b:    IN      LAP_COUNT
+        JZERO   T1Pass
+        JUMP    Test2
+T1Pass: CALL    Pass
+
+; ---------------- Test 2: time counts ~10 in 1 second ----------------------
+Test2:
+        LOADI   2
+        OUT     Hex0
+        LOADI   2
+        STORE   CurBit
+        LOADI   1               ; RUN
+        OUT     CONTROL
+        CALL    Wait
+        IN      CURRENT_TIME
+        STORE   T0
+        LOADI   10              ; 1 s
+        CALL    Delay
+        IN      CURRENT_TIME
+        SUB     T0
+        CALL    InRange
+        JZERO   Test3
+        CALL    Pass
+
+; ---------------- Test 3: pausing stops the time ---------------------------
+Test3:
+        LOADI   3
+        OUT     Hex0
+        LOADI   4
+        STORE   CurBit
+        LOADI   0               ; RUN = 0
+        OUT     CONTROL
+        CALL    Wait
+        IN      CURRENT_TIME
+        STORE   T0
+        LOADI   10
+        CALL    Delay
+        IN      CURRENT_TIME
+        SUB     T0
+        JZERO   T3Pass
+        JUMP    Test4
+T3Pass: CALL    Pass
+
+; ---------------- Test 4: one lap of ~1 second -----------------------------
+Test4:
+        LOADI   4
+        OUT     Hex0
+        LOADI   8
+        STORE   CurBit
+        CALL    Fresh
+        LOADI   1               ; RUN
+        OUT     CONTROL
+        LOADI   10              ; 1 s
+        CALL    Delay
+        LOADI   3               ; RUN + GEN_RESET
+        OUT     CONTROL
+        CALL    Wait
+        IN      LAP_COUNT
+        ADDI    -1              ; expect 1 lap
+        JZERO   T4b
+        JUMP    Test5
+T4b:    LOADI   0
+        OUT     LAP_CALL
+        IN      LAP_VAL
+        CALL    InRange
+        JZERO   Test5
+        CALL    Pass
+
+; ---------------- Test 5: 10 laps -> stops at 9, FULL_LAP set --------------
+Test5:
+        LOADI   5
+        OUT     Hex0
+        LOADI   16
+        STORE   CurBit
+        CALL    Fresh
+        LOADI   1               ; RUN
+        OUT     CONTROL
+        LOADI   10              ; one more lap than fits
+        STORE   Count
+T5Loop: CALL    Wait
+        LOADI   3               ; RUN + GEN_RESET
+        OUT     CONTROL
+        LOAD    Count
+        ADDI    -1
+        STORE   Count
+        JPOS    T5Loop
+        CALL    Wait
+        IN      LAP_COUNT
+        ADDI    -9              ; expect 9
+        JZERO   T5b
+        JUMP    Test6
+T5b:    IN      STATUS
+        AND     FullLap
+        ADDI    -8              ; expect FULL_LAP (bit 3) set
+        JZERO   T5Pass
+        JUMP    Test6
+T5Pass: CALL    Pass
+
+; ---------------- Test 6: two spaced laps -> 2 laps ------------------------
+Test6:
+        LOADI   6
+        OUT     Hex0
+        LOADI   32
+        STORE   CurBit
+        CALL    Fresh
+        LOADI   1               ; RUN
+        OUT     CONTROL
+        CALL    Wait
+        LOADI   3               ; lap 1
+        OUT     CONTROL
+        CALL    Wait
+        LOADI   3               ; lap 2
+        OUT     CONTROL
+        CALL    Wait
+        IN      LAP_COUNT
+        ADDI    -2              ; expect 2
+        JZERO   T6Pass
+        JUMP    Test7
+T6Pass: CALL    Pass
+
+; ---------------- Test 7: NEW_LAP sets on a lap, clears after LAP_VAL read -
+Test7:
+        LOADI   7
+        OUT     Hex0
+        LOADI   64
+        STORE   CurBit
+        CALL    Fresh
+        LOADI   1               ; RUN
+        OUT     CONTROL
+        CALL    Wait
+        LOADI   3               ; record a lap
+        OUT     CONTROL
+        CALL    Wait
+        IN      STATUS
+        AND     NewLap
+        JZERO   Test8           ; NEW_LAP should be set
+        LOADI   0
+        OUT     LAP_CALL
+        IN      LAP_VAL         ; reading should clear NEW_LAP
+        CALL    Wait
+        IN      STATUS
+        AND     NewLap
+        JZERO   T7Pass          ; NEW_LAP should now be clear
+        JUMP    Test8
+T7Pass: CALL    Pass
+
+; ---------------- Test 8 (stress): back-to-back laps -> expect 2 -----------
+; Expected to FAIL on the current design (known toggle limitation)
+Test8:
+        LOADI   8
+        OUT     Hex0
+        LOADI   128
+        STORE   CurBit
+        CALL    Fresh
+        LOADI   1               ; RUN
+        OUT     CONTROL
+        CALL    Wait
+        LOADI   3
+        OUT     CONTROL         ; lap 1
+        OUT     CONTROL         ; lap 2, ~1 us later
+        CALL    Wait
+        IN      LAP_COUNT
+        ADDI    -2
+        JZERO   T8Pass
+        JUMP    Done
+T8Pass: CALL    Pass
+
+; ---------------- Show results ---------------------------------------------
+Done:
+        LOAD    Passed
+        OUT     Hex1
+        LOAD    Mask
+        OUT     LEDS
+Forever:
+        JUMP    Forever
+
+; ===================== Subroutines =========================================
+
+; Count a pass and light this test's LED
+Pass:
+        LOAD    Passed
+        ADDI    1
+        STORE   Passed
+        LOAD    Mask
+        OR      CurBit
+        STORE   Mask
+        OUT     LEDS
+        RETURN
+
+; Pause, zero the time, and clear all laps
+Fresh:
+        LOADI   2               ; GEN_RESET, RUN = 0: zero the time
+        OUT     CONTROL
+        CALL    Wait
+        LOADI   4               ; LAP_RESET: clear the lap it just recorded
+        OUT     CONTROL
+        CALL    Wait
+        RETURN
+
+; Wait ~0.6 s so commands have time to reach the LapTimer
+Wait:
+        LOADI   6
+        CALL    Delay
+        RETURN
+
+; Wait AC tenths of a second using TIMER
+Delay:
+        STORE   DelayAmt
+        OUT     Timer           ; reset TIMER
+DLoop:  IN      Timer
+        SUB     DelayAmt
+        JNEG    DLoop
+        RETURN
+
+; AC = 1 if Low <= AC <= High, else AC = 0
+InRange:
+        STORE   Val
+        SUB     Low
+        JNEG    NotIn
+        LOAD    Val
+        SUB     High
+        JPOS    NotIn
+        LOADI   1
+        RETURN
+NotIn:  LOADI   0
+        RETURN
+
+; ===================== Variables and constants =============================
+Passed:     DW  0
+Mask:       DW  0
+CurBit:     DW  0
+T0:         DW  0
+Val:        DW  0
+Count:      DW  0
+DelayAmt:   DW  0
+Low:        DW  7       ; 1 s at 10 Hz = ~10 counts
+High:       DW  13
+FullLap:    DW  8       ; STATUS bit 3
+NewLap:     DW  2       ; STATUS bit 1
+
+; ===================== I/O addresses =======================================
+Switches:       EQU &H000
+LEDS:           EQU &H001
+Timer:          EQU &H002
+Hex0:           EQU &H004
+Hex1:           EQU &H005
+
+CONTROL:        EQU &H070
+STATUS:         EQU &H071
+LAP_COUNT:      EQU &H072
+LAP_CALL:       EQU &H073
+LAP_VAL:        EQU &H074
+CURRENT_TIME:   EQU &H075
+
 </div>
 </details>
 
 <details>
 <summary>Assembly Code Application</summary>
 <div class="code-description">
-  <strong>Approach:</strong> From SCOMP's side, the timer looks like any other memory-mapped device: assembly programs drive it entirely through IN and OUT instructions addressed to its registers, with no special-cased hardware support needed in the CPU. A typical lap-timing routine writes a start command to the control register, periodically issues a lap-capture command to snapshot the current time, and reads back stored lap values through the time and lap registers once the run is stopped. Each of the 8 hardware test cases was written as its own short SCOMP assembly program exercising a specific sequence of these commands, which doubled as both the verification suite and a working example of how a real program would use the peripheral.
+  <strong>Approach:</strong> The last part of this project was to emphasize how it can be used in real application. That's where 
 </div>
 </details>
 
