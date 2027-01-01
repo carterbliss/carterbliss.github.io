@@ -7,11 +7,11 @@ image: '/images/lapped-timer-board.jpg'
 
 ## Overview
 
-For ECE 2031: Digital Design Lab, I designed a memory-mapped lap-timer peripheral in VHDL for the Simple Computer (SCOMP), a teaching CPU architecture, targeting a Cyclone V FPGA. The goal was to give SCOMP programs a hardware timer that could start, stop, record individual lap times, and report them back over the shared I/O bus, all without the CPU burning cycles polling a software timer.
+For ECE 2031: Digital Design Lab, I designed a memory-mapped lap-timer peripheral in VHDL for the Simple Computer (SCOMP), a teaching CPU architecture, targeting a Cyclone V FPGA. The goal was to give SCOMP programs a hardware timer that could start, stop, record individual lap times, and report them back over the shared I/O bus, all without the CPU requiring polling or inhibiting the usage of the original timer.
 
 ## Technical Details
 
-The peripheral exposes a 6-register memory-mapped I/O interface so SCOMP instructions can control and read the timer like any other device on the bus. A control finite state machine (FSM) manages the timer's start, stop, lap-capture, and reset behavior, and a tri-state bus output lets the peripheral drive the shared SCOMP data bus only when addressed, so it coexists with the system's other I/O devices. Because the timer runs on its own clock domain separate from SCOMP's, every command crossing from the CPU into the timer had to be handled carefully to avoid metastability.
+The peripheral uses a 6-register I/O interface so SCOMP instructions can control and read the timer like any other device on the bus. A control finite state machine (FSM) manages the timer's start, stop, lap-capture, and reset behavior, and a tri-state bus output lets the peripheral drive the shared SCOMP data bus only when addressed, so it coexists with the system's other I/O devices. Because the timer runs on its own clock domain separate from SCOMP's, every command crossing from the CPU into the timer had to be handled carefully to avoid metastability.
 
 ## Design Process
 
@@ -66,7 +66,20 @@ The peripheral exposes a 6-register memory-mapped I/O interface so SCOMP instruc
 <details>
 <summary>Register Map</summary>
 <div class="code-description">
-  <strong>Approach:</strong> SCOMP communicates with peripherals through a shared I/O bus, so the timer needed to look like a normal addressable device rather than a special case. I designed a 6-register interface covering control (start/stop/reset), the current running time, and stored lap times, so SCOMP assembly could read and write the timer using the same IN/OUT instructions it uses for any other I/O device. Keeping the register map small and predictable made the peripheral straightforward to drive from assembly without extra glue logic on the CPU side.
+  <strong>Approach:</strong> There were a couple goals that drove the design of the register map: keeping the design intuitive to use, efficient for time-based mapping, and not overdoing anything. This led to a 6-register design that I settled was the best option. Each register has one job, which keeps the assembly code simple. The four small registers (CONTROL, STATUS, LAP_COUNT, and LAP_CALL) only need the bottom 4 bits, and the two time registers (LAP_VAL and CURRENT_TIME) use the full 16 bits since time is stored in 16 bits. They all sit back to back at 0x70 to 0x75, which leaves 0x76 to 0x7F unused.
+  <br><br>
+  The peripheral is an extension to the current SCOMP Timer peripheral, which now lets the timer record the elapsed time whenever it's reset, like a stopwatch recording laps, before resetting the time value, and the user can retrieve the laps at will. The peripheral also resets the time without recording a lap whenever the time exceeds 0xFFFF. This lets the user record multiple times without manually recording and computing elapsed times in the assembly code, which is especially useful for tasks where the user has to record the time passed since a specific point in their program. The peripheral stores up to nine laps of sixteen bits each and takes up six I/O addresses for its registers.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/lapped-timer-register-table.png" alt="Lap timer register addresses, names, and descriptions" style="width:100%; max-width:720px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Register addresses and what each one does</figcaption>
+  </figure>
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/lapped-timer-register-bits.png" alt="Lap timer register bit map" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Bit layout of each register</figcaption>
+  </figure>
+  CONTROL (0x70) receives the commands from the user, starting the timer and incrementing time (RUN), resetting the timer and recording a new lap (GEN_RESET), and resetting the laps (LAP_RESET). STATUS (0x71) records the current state of the timer, which has four states. RUNNING means the timer is incrementing time and is generally the default state. NEW_LAP means a lap has been stored, and it gets set back to 0 once the lap is read. FULL_TIME means the timer has reached 0xFFFF and needs a hard reset, and FULL_LAP means all the laps have been filled and no more can be recorded.
+  <br><br>
+  LAP_COUNT (0x72) holds the number of currently stored laps, and since there are 9 max laps, it needs 4 bits. LAP_CALL (0x73) holds which lap the user wants to retrieve, which is also 4 bits for the same reason. LAP_VAL (0x74) then holds the time value of the lap picked in LAP_CALL, and since time is stored in 16 bits, it's 16 bits wide. Lastly, CURRENT_TIME (0x75) holds the current time being incremented on the timer, which is also 16 bits wide.
 </div>
 </details>
 
