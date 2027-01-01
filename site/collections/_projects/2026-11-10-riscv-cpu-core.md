@@ -14,7 +14,7 @@ To earn my role as a Physical Design Engineer with Silicon Jackets, I was requir
 
 ## Technical Details
 
-This core implements an RV32I-style ISA, with a subset of RV32I passing all 13 functional tests: R-type (add, sub, sll, srl), I-type (addi, lw, ebreak), S-type (sw), and B-type (beq) instructions. All work was done over SSH on the Georgia Tech ECE servers, with the respective repositories cloned from GitHub. The RTL was designed in SystemVerilog and initially verified against a provided set of 12 functional tests. The UVM-style testbench was designed in Verilog, with compilation and simulation in Cadence Xcelium, debugging in Cadence SimVision, and code coverage analysis in Cadence IMC. Lastly, the design was synthesized with Synopsys Design Compiler, then placed and routed through to GDS in Cadence Innovus with EDA interfacing through Tcl. DRC and LVS violations were identified and fixed in Cadence Virtuoso and Innovus.
+This core implements an RV32I-style ISA, with a subset of RV32I passing all 13 functional tests: R-type (add, sub, sll, srl), I-type (addi, lw, ebreak), S-type (sw), and B-type (beq) instructions. All work was done over SSH on the Georgia Tech ECE servers, with the respective repositories cloned from GitHub. The RTL was designed in SystemVerilog and initially verified against a provided set of 12 functional tests. The UVM-style testbench was designed in Verilog, with compilation and simulation in Cadence Xcelium, debugging in Cadence SimVision, and code coverage analysis in Cadence IMC. Lastly, the design was synthesized with Synopsys Design Compiler, then placed and routed through to GDS in Cadence Innovus with EDA interfacing through Tcl. DRC and LVS checks were run in Cadence Pegasus, and the violations were identified and debugged in Cadence Virtuoso and Innovus.
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -2932,10 +2932,10 @@ endmodule: cpu_tb_top</code></pre>
 <div class="accordion-group-body">
 
 <div class="code-description">
-  <strong>Approach:</strong> Following functional verification of the CPU, I then transitioned to the final stage of the design process, which was the physical design stage. To achieve this, I interfaced with EDA tools including Synopsys Design Compiler, Cadence Innovus (legacy UI), Pegasus, and Tcl to glue all the EDA's together in one coherent flow.  
+  <strong>Approach:</strong> Following functional verification of the CPU, I then transitioned to the final stage of the design process, which was the physical design stage. To achieve this, I interfaced with EDA tools including Synopsys Design Compiler, Cadence Innovus (legacy UI), Pegasus, and Tcl to glue all the EDAs together in one coherent flow.  
   <br><br>
   
-  The flow was treated to align with the process as if it were a real chip tapeout. Synthesis and PnR were both completed using Cadence Innovus, with custom modifications such as macro placing, power rings, and clock gating for improved slack. Once, the GDS file was outputted, I ran final signoff checks in Cadence Pegasus, debugging and closing the design with zero DRC and zero LVS violations through in innovus. 
+  The flow was treated to align with the process as if it were a real chip tapeout. Synthesis was completed in Synopsys Design Compiler and PnR in Cadence Innovus, with custom modifications such as macro placing, power rings, clock gating for lower power, and cell swapping for improved slack. Once the GDS file was outputted, I ran final signoff checks in Cadence Pegasus, which flagged 99 DRC errors that I debugged down to 0 (with the density checks waived), and 74 LVS errors that I debugged down to the 2 expected SRAM exclusion mismatches, using Virtuoso and Innovus.
 </div>
 
 <details>
@@ -3565,7 +3565,146 @@ set ::link_library "$::link_library $CF_SRAM_8192x32__min_tt_025C_1v80_DB"</code
 <details>
 <summary>Signoff</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> Now that my design has been optimized for timing and the resulting GDS has been outputted, it's time for signoff, where I perform DRC and LVS in Cadence Pegasus. DRC (design rules check) is where the metal layers get checked that they are able to be etched by the lithography machines without issues. These include metal density, minimum wire spacing, and size of elements checks. LVS (layout vs schematic) is where the tool checks that the metal connections in the GDS actually implement the functionality of the APR netlist.
+  <br><br>
+  To achieve this, I first enter Virtuoso to stream in my outputted GDS file. I then create my own custom library of this GDS, attaching sky130_fd_pr_main as the tech library, and choose noCollateral.reflib as the ref lib file name. Then in Virtuoso, I access the library I just made and open the chip_top layout. This then opens my layout (provided in outcomes).
+  <br><br>
+  To run DRC, I open Pegasus. The most notable changes I did here were setting the rules to the provided Sky130 DRC rules. I also include PVL and exclude *CF_SRAM*, as this DRC check is for the overall CPU and not the specific memory macros. I then run the DRC and get 99 errors across 14 checks, which break down into 86 x.5.m3 pin errors, 1 met3 minimum width error (m3.1), and 12 density errors.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-drc-results.png" alt="Pegasus DRC results for chip_top" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">DRC results in Pegasus, 99 errors across 14 checks</figcaption>
+  </figure>
+  Most violations were the same rule, x.5.m3, where every pin must sit inside drawing-layer metal. Zooming to a marker showed met3 I/O pins like clk_i with a pin shape (layer 70/16) but no met3 drawing (70/20) underneath. I traced the GDS export to streamOut in step_extract.tcl and found the root cause in the stream map file (grep -n met3 sky130_stream.mapFile), which sent met3 pins only to the pin datatype, so they never got written to 70/20.
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">streamOut $::config::DBS_DIR/${::config::DESIGN}.merged.gds \
+  -mapFile .../sky130_scl_9T/gds/sky130_stream.mapFile \
+  -libName $::config::DESIGN -units 1000 -mode ALL -merge [list .../CF_SRAM_1024x32.gds]
+
+met3    net        70     20    # drawing
+met3    pin        70     16    # pin only, never written to 70/20</pre>
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-drc-debug-1-pins.png" alt="Pegasus results showing the 86 x.5.m3 pin errors" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">The 86 x.5.m3 errors, where pin polygons aren't inside the met3 drawing</figcaption>
+  </figure>
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-drc-debug-2-clk-pin.png" alt="Virtuoso view of the clk_i pin on met3" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">One of the flagged pins, clk_i, in Virtuoso</figcaption>
+  </figure>
+  My first attempt was copying the map file to scripts/apr/sky130_stream_fixed.mapFile, adding a second mapping of met3 pin to 70 20, restoring chip_top.enc.dat in Innovus, and rerunning streamOut. The error count didn't change, because Innovus ignores a second mapping for the same object type. So I fixed it in Virtuoso instead, with a short SKILL script in the CIW that copied every met3 pin shape onto met3 drawing, with chip_top open in edit mode. Rerunning DRC cleared all 86, leaving 13.
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">cv = geGetEditCellView()
+foreach(s cv~&gt;shapes
+  when(s~&gt;layerName=="met3" &amp;&amp; s~&gt;purpose=="pin"
+    dbCreateRect(cv list("met3" "drawing") s~&gt;bBox)))
+dbSave(cv)</pre>
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-drc-debug-3-13-left.png" alt="Pegasus results with 13 errors left" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">13 errors left after fixing the met3 pins</figcaption>
+  </figure>
+  Next was the met3 minimum width error (m3.1), since met3 has to be at least 0.30 um wide. The marker was at a via stack (chip_top_VIA65, around x 856.8, y 386.0) where an M3M4/M2M3 via pad and a met3 wire overlapped slightly offset, leaving a wedge-shaped neck under 0.30 um. To fix it, I set met3 drw as the active layer in the layer palette, drew a rectangle (r) over the hatched marker snapped to the existing met3 edges, trimmed its overhang with stretch (s) so it didn't extend past the existing metal, and confirmed with q that it was on layer met3 / purpose drawing.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-drc-debug-4-notch.png" alt="Wedge-shaped met3 neck at a via stack" style="width:100%;max-width:460px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">The wedge-shaped neck at the chip_top_VIA65 via stack</figcaption>
+  </figure>
+  That fix introduced a new met3 spacing/notch error (CDR.m3.2), where the new rectangle left a gap of about 0.2 um between the via pad and the met3 below it, under the 0.30 um minimum. Before filling it, I used Connectivity &gt; Nets &gt; Mark on one shape to confirm both shapes were on the same net, so filling wouldn't create a short. Then I drew a met3 drawing rectangle covering the marker, snapped to both shapes, merging them into one continuous piece.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-drc-debug-5-via.png" alt="Notch marker between the via pad and met3" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">The 0.2 um notch left between the via pad and the met3 below it</figcaption>
+  </figure>
+  The last 12 errors were minimum density checks (CDR.*.local.low) for diffusion, poly, and metal, like "CDR: Min diff local density (700 square um window, 7 um step): 28%". These are normally handled by a fill generation step (the Sky130_FILLGEN flow adds dummy diffusion, poly, and metal), not manual edits, so they were waived for this flow. With the density checks excluded, the run covered 577 checks instead of 597.
+  <br><br>
+  Rerunning DRC after all of that gave 0 results in 0 of 577 checks, so the design is DRC clean with the density checks waived.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-drc-clean.png" alt="Pegasus DRC results with 0 errors" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">DRC clean, 0 results with the density checks waived</figcaption>
+  </figure>
+  To run LVS, I open Pegasus again, except this time for LVS. Then in the rules I choose the default Sky130 LVS rules provided. Again, I exclude *CF_SRAM*, and input a number of files to compare from. outputs/apr/DBS/&lt;design_name&gt;.phy.v is the APR netlist (LVS is Layout vs Schematic, the GDS is our layout, and this file is our schematic!), and the rest are the CDL netlists for the SRAM and the standard cell libraries.
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">outputs/apr/DBS/&lt;design_name&gt;.phy.v
+signoff/CF_SRAM_1024x32.cdl
+resources/cadence_sky130/sky130_scl_9T_0.1.2/sky130_scl_9T/cdl/sky130_scl_9T.cdl
+resources/cadence_sky130/sky130_scl_9T_0.1.2/sky130_scl_9T_tech/cdl/sky130_scl_9T_phyCells.cdl
+resources/cadence_sky130/sky130_scl_9T_0.1.2/sky130_scl_9T_LP/cdl/sky130_scl_9T_LP.cdl
+resources/cadence_sky130/sky130_scl_9T_0.1.2/sky130_scl_9T_HS/cdl/sky130_scl_9T_HS.cdl</pre>
+  For debugging LVS, the first run gave 74 errors, with 10 shorts/opens, 11 mismatched nets, 50 mismatched instances, and 3 mismatched instance parameters. I started with the shorts and opens, since one short merges two nets and causes knock-on mismatches elsewhere. The parameter errors (like a layout W of 2.92 um vs 1.46 um in the schematic on PFETs) came from LVS pairing the wrong transistors, not from real sizing problems. The shorts, like rdata_o[2] shorting to cpu/u_reg_file/CTS_98 and layout net 2885 shorting cpu/u_reg_file/n2412 to mem_ctrl/FE_OFN25_n851, were between internal nets in different blocks and not near the I/O pins, which ruled out my DRC patches (the pin drawing script and the met3 fills) as the cause.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-lvs-debug-1-first-run.png" alt="First LVS run with 74 errors" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">First LVS run, 74 errors, with the mismatched PFET widths from LVS pairing the wrong transistors</figcaption>
+  </figure>
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-lvs-debug-2-shorts.png" alt="The 10 shorts and opens from the first LVS run" style="width:100%; max-width:340px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">The 10 shorts and opens from the first run</figcaption>
+  </figure>
+  To trace the shorts back to the routing, I restored the design in Innovus with restoreDesign outputs/apr/DBS/chip_top.enc.dat chip_top, and the restore log already reported 53 geometry DRC markers. verify_drc found 27 violations, 25 shorts (5 on met2, 10 on met3, and 10 on met4), 1 MetSpc, and 1 NSMet. Pegasus DRC doesn't flag these, since touching wires just look like one shape, but LVS does. ecoRoute -fix_drc brought it from 32 to 20 and then stalled, and verify_drc -report shorts.rpt showed two kinds of shorts, wires shorting into the blockage of instruction_memory/u_sram on met3 at x = 661.64 (the SRAM's right edge), and signal-to-signal met4 shorts clustered around x 900 to 955, a congested area near the register file and memory controller.
+  <br><br>
+  So I parsed the net names out of the report in Innovus and rerouted them from scratch:
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">set nets {}
+foreach line [split [exec cat shorts.rpt] \n] {
+  foreach {m n} [regexp -all -inline {Net (\S+)} $line] { lappend nets $n } }
+set nets [lsort -unique $nets]
+foreach n $nets { editDelete -net $n }
+ecoRoute</pre>
+  verify_drc then reported 0 violations, and I saved it with saveDesign outputs/apr/DBS/chip_top_fixed.enc. But verifyConnectivity -type all found 22 problems, all on power nets, with opens on VDD and no routing at all on VSS.
+  <br><br>
+  Running LVS after the reroute, the shorts were gone, but three new kinds of problems showed up. First, a mismatched net where layout net 280 drove about 30 transistor gates (like X618/M0 at (57.44, 19.115)), while the schematic net instruction_memory/CTS_1 only connected to CLKin of u_sram, since the SRAM was being compared at transistor level on one side and as a black box on the other. Second, data_memory/u_sram and instruction_memory/u_sram showed up as missing instances in the layout. Third, a bulk mismatch, where the NMOS body terminals were on layout net 1 instead of VSS (like cpu/u_fetch/clk_gate_pc_o_reg/latch/Mmn26), plus 2 "Stamping conflict in SCONNECT" warnings. To diagnose the VSS problem, I checked the power nets in Innovus:
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">dbGet [dbGet top.nets.isPwrOrGnd 1 -p].name   ;# -&gt; VDD VSS
+dbGet -u top.nets.sWires.net.name              ;# -&gt; VDD only</pre>
+  Only VDD had special routing. No VSS rings, stripes, or rails existed, so every cell's ground and body connections were floating. A grep of step_floorplan.tcl showed that addRing, addStripe, and sroute all included {VDD VSS}, so the script was fine, and the saved database (from October 18) was just stale compared to the current scripts.
+  <br><br>
+  Rerunning APR with the working power plan failed at first in the floorplan ("data_sram" does not match any object) and wiped outputs/apr/DBS. So I backed up all my local edits before touching anything, then recovered my completed floorplan from that backup:
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">git stash push -m "backup before restore" &amp;&amp; git stash apply
+git show 'stash@{0}:scripts/apr/steps/step_floorplan.tcl' &gt; ~/floorplan_backup.tcl
+cp ~/floorplan_backup.tcl scripts/apr/steps/step_floorplan.tcl</pre>
+  That restored the correct macro names and placement (data_memory/u_sram at (20, 80) and instruction_memory/u_sram at (467.87, 80)), the block ring settings, and the halos. The rerun completed with VSS built, and LVS dropped to 50 errors (8 shorts/opens, 5 nets, 22 instances, and 15 parameters), like wdata_i[28] being shorted to isram_wdata[23] and isram_wdata[29].
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-lvs-debug-3-50-errors.png" alt="LVS results down to 50 errors" style="width:100%; max-width:720px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">LVS down to 50 errors after rerunning APR with VSS built</figcaption>
+  </figure>
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-lvs-debug-4-wdata-short.png" alt="LVS short between wdata_i[28] and isram_wdata nets" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">One of the new run's shorts, wdata_i[28] shorted to isram_wdata[23] and isram_wdata[29]</figcaption>
+  </figure>
+  verify_drc on the new run found 25 violations (20 shorts), so I repeated the rip-up and reroute, this time filtering out the power nets so the grid wouldn't get deleted:
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">set nets [lsearch -all -inline -not -regexp [lsort -unique $nets] {^(VDD|VSS)$}]</pre>
+  Shorts went from 20 to 11 to 8 over successive passes. For the SRAM edge shorts, I added a routing keep-out around the macro before rerouting:
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">addRoutingHalo -space 2 -top met3 -bottom met1 -inst instruction_memory/u_sram</pre>
+  That left 5, with 4 against the SRAM blockage at x = 661.64 plus 1 met4 signal short, which I saved as ~/chip_top_fixed_v2.enc.
+  <br><br>
+  Exporting v2 and running LVS gave 3 errors, 1 short between register_crossbar[991] and cpu/u_reg_file/n1505, plus the 2 SRAM instances. The 4 SRAM edge shorts didn't show up at all, since they were against the abstract LEF obstruction and not real metal in the SRAM GDS, so they were false positives. I located the remaining short in Virtuoso using the Innovus bounds (948.615, 400.69) to (948.740, 401.87):
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">w = car(setof(x hiGetWindowList() x~&gt;cellView &amp;&amp; x~&gt;cellView~&gt;cellName=="chip_top"))
+hiZoomIn(w list(list(948.2 400.3) list(949.2 402.3)))</pre>
+  With only met4 visible, q on the shapes showed a met4 wire at x 948.615 to 948.915 overlapping the met4 pad of an M4M5_C via at (948.15, 401.28) on the other net by 0.125 um. The next met4 track (x around 949.2 to 949.5) was already taken, so there was no room for a local hand fix.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-lvs-debug-5-3-errors.png" alt="LVS results down to 3 errors" style="width:100%; max-width:760px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Down to 3 errors, with 1 short left between register_crossbar[991] and cpu/u_reg_file/n1505</figcaption>
+  </figure>
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-lvs-debug-6-net.png" alt="Tracing the shorted net in Virtuoso" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Tracing the shorted net in Virtuoso</figcaption>
+  </figure>
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-lvs-debug-7-via.png" alt="The M4M5_C via near the short with only met4 visible" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">The M4M5_C via near the short, with only met4 visible</figcaption>
+  </figure>
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-lvs-debug-8-via-zoom.png" alt="Zoomed in on the M4M5_C via" style="width:100%; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Zoomed in on the M4M5_C via and the met4 wire next to it</figcaption>
+  </figure>
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-lvs-debug-9-met4-wire.png" alt="Properties of the met4 wire overlapping the via pad" style="width:100%; max-width:620px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">The met4 wire at x 948.615 to 948.915 that overlapped the via pad</figcaption>
+  </figure>
+  To fix the last short, I restricted the net to lower layers and rerouted it:
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">setAttribute -net cpu/u_reg_file/n1505 -top_preferred_routing_layer 3
+editDelete -net cpu/u_reg_file/n1505
+ecoRoute</pre>
+  The short moved instead of disappearing, first to FE_RN_10 and FE_OFN2380_n1337 at (918.5, 226), then to FE_OCPN2584_n764 and CTS_16 at (934.47, 224.4). That spot kept coming up, which marked it as a congestion hotspot. So I switched from per-net to area-based rip-up, so the router could redo the whole region at once, with regular wires only to protect the power stripes:
+<pre style="margin:10px 0; padding:12px 14px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#c9d1d9; font-size:13px; white-space:pre-wrap;">editDelete -area {926 217 943 233} -layer {met2 met3 met4} -type Regular
+ecoRoute</pre>
+  That got it to 0 met4 shorts, with only the 4 false positive SRAM edge shorts and 1 NSMet on VSS left. I checked verifyConnectivity -type regular, saved ~/chip_top_fixed_v5.enc, streamed out chip_top_v5.merged.gds with the fixed map file, re-imported it into Virtuoso, and reapplied the pin SKILL script.
+  <br><br>
+  The final LVS run had no shorts, opens, or net mismatches, and the only 2 errors left are data_memory/u_sram and instruction_memory/u_sram showing up as missing instances. These are expected, since the required LVS setup excludes the SRAM macro (exclude_cell *CF_SRAM* under Rules &gt; Include PVL), which removes it from the layout while the schematic still instantiates both SRAMs. Overall, LVS went from 74 errors to 2 expected exclusion mismatches, and the real defects fixed were around 45 routing shorts across two APR runs and a missing VSS power grid.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-lvs-final.png" alt="Final LVS results with only the 2 SRAM exclusion mismatches" style="width:100%; max-width:760px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">Final LVS, with only the 2 expected SRAM exclusion mismatches left</figcaption>
+  </figure>
 </div>
 </details>
 
