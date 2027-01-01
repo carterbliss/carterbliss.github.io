@@ -3336,8 +3336,77 @@ addStripe \
 <details>
 <summary>Flow Completion</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> Flow completion just means completely running the place-and-route Tcl scripts following the netlist generation from synthesis. To do this, there is a set of PnR helper scripts that are interconnected to help the entire design get routed, brought together in apr.tcl. So far, I've mentioned step_floorplan.tcl, however there are a set of given Tcl helper scripts that get the design fully placed and routed via the electronic design automation tools.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-apr-steps.png" alt="Step Tcl files called by apr.tcl" style="width:100%; max-width:300px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">The place-and-route step files that apr.tcl runs</figcaption>
+  </figure>
+  Just like synthesis.tcl, apr.tcl sources config.tcl and then runs each step in order if it's turned on, going from initialization and floorplanning, to placing the standard cells and tie cells, clock tree synthesis with optimization before and after, routing and fill, and lastly physical verification and extraction for signoff.
+  <br><br>
+  After running the full flow, every step in flow_summary.log finished OK, with routing taking the longest at 3052s, which is almost an hour by itself.
+  <figure style="margin:12px 0; text-align:center;">
+    <img src="/images/riscv-apr-flow-summary.png" alt="flow_summary.log showing every place-and-route step OK" style="width:100%; max-width:540px; border-radius:8px; border:1px solid #30363d;">
+    <figcaption style="font-size:13px; color:#8b949e; margin-top:8px;">flow_summary.log after running the full place-and-route flow</figcaption>
+  </figure>
 </div>
+<pre><code class="language-tcl">#=============================================================================#
+#                              Load Flow Config                               #
+#=============================================================================#
+source "$::env(SCRIPTS)/config.tcl"
+
+#=============================================================================#
+#                           Innovus Initialization                            #
+#=============================================================================#
+if {$::config::INIT} {
+    sj_run_step step_init_apr
+}
+
+#=============================================================================#
+#                                  Floorplan                                  #
+#=============================================================================#
+if {$::config::FLOORPLAN} {
+    sj_run_step step_floorplan
+}
+
+#=============================================================================#
+#                                  Placement                                  #
+#=============================================================================#
+if {$::config::PLACE} {
+    sj_run_step step_place_std_cells
+    sj_run_step step_place_ties
+}
+
+#=============================================================================#
+#                            Clock Tree Synthesis                             #
+#=============================================================================#
+if {$::config::CTS} {
+    sj_run_step step_pre_cts_opt
+    sj_run_step step_cts
+    sj_run_step step_post_cts_opt
+}
+
+#=============================================================================#
+#                                   Routing                                   #
+#=============================================================================#
+if {$::config::ROUTE} {
+    sj_run_step step_route
+    sj_run_step step_fill
+}
+
+#=============================================================================#
+#                                   Signoff                                   #
+#=============================================================================#
+if {$::config::SIGNOFF} {
+    sj_run_step step_physical_verify
+    sj_run_step step_extract
+}
+
+# This just tells interactive mode that we've pushed all steps onto the stack
+if {$::config::INTERACTIVE} {
+    sj_end_collection
+} else {
+    exit
+}</code></pre>
 </details>
 
 <details>
