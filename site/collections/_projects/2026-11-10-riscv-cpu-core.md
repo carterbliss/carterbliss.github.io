@@ -3412,8 +3412,24 @@ if {$::config::INTERACTIVE} {
 <details>
 <summary>Timing Analysis</summary>
 <div class="code-description">
-  <strong>Approach:</strong> In progress.
+  <strong>Approach:</strong> Completing the physical design flow does not necessarily mean that the design meets its timing requirements. After placement, clock tree synthesis, and routing, we use Static Timing Analysis (STA) to determine whether signals can propagate through the implemented design within the required clock period.
+  <br><br>
+  The two useful timing metrics I used were WNS (worst negative slack) and TNS (total negative slack). WNS is the slack of the single worst path, and TNS is the sum of the slack of every failing path, so it shows how much of the design is failing and not just the worst case. To get these values, I enter the Innovus legacy UI again, with my design loaded up. Through using the command report_timing, I was then given a number of values from the report.
+  <br><br>
+  The worst path started at instruction_memory/u_sram/D0[20], the instruction SRAM's data output, and ended at instruction_memory/u_sram/AD[0], the instruction SRAM's address input, with a path delay of 7.755 ns and a slack of -0.675 ns. This is basically the fetch loop, where the instruction comes out of the SRAM, goes through the logic that figures out the next pc, and goes back into the SRAM address for the next fetch, all in one cycle.
+  <br><br>
+  A reason why this path does poorly is because the cell CF_SRAM_1024x32 has a delay of 2.315 ns by itself, which takes up a big chunk of the clock period and could be the reason for not meeting the positive slack requirement. This could be solved with pipelining, breaking the single-cycle path into shorter paths, or decreasing the clock frequency.
+  <br><br>
+  Since this isn't the only path that fails timing, I wrote a Tcl proc to calculate the TNS, which grabs every path with negative slack and adds up all of their slacks. This gave a WNS of -0.675 ns and a TNS of -633.869 ns, which I saved to compare against later after clock gating and cell swapping.
 </div>
+<pre><code class="language-tcl">proc get_tns {} {
+    set tns 0.0
+    set paths [get_timing_paths -delay_type max -slack_lesser_than 0 -nworst 1 -max_paths 100000]
+    foreach_in_collection p $paths {
+        set tns [expr {$tns + [get_property $p slack]}]
+    }
+    return $tns
+}</code></pre>
 </details>
 
 <details>
