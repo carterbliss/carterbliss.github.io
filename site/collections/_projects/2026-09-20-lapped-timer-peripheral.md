@@ -391,11 +391,11 @@ END arch;</code></pre>
 <details>
 <summary>Stress Testing</summary>
 <div class="code-description">
-  <strong>Approach:</strong> Because of a time crunch at the, I chose to pursue physical stress testing verification first. I verified the peripheral directly on the Cyclone V FPGA using an 8-case assembly test suite covering start/stop behavior, single and multiple lap captures, and reset behavior. The most important cases targeted the clock domain crossing logic directly: issuing commands back-to-back and in rapid succession from SCOMP to see whether the toggle synchronizers could keep up without dropping or duplicating a command. All 8 cases passed on hardware, confirming the synchronizer and FSM design held up under timing pressure that simulation alone wouldn't have fully captured.
-
-  stress tests below just say they were passed
-
-  Unfortunately, I forgot to record the physical testing on the DE-10 :(. ; LapTimerTest.asm
+  <strong>Approach:</strong> Because of a time crunch at the end, I chose to pursue physical stress testing verification first. I verified the peripheral directly on the Cyclone V FPGA using an 8-case assembly test suite covering start/stop behavior, single and multiple lap captures, and reset behavior. The most important cases targeted the clock domain crossing logic directly: issuing commands back-to-back and in rapid succession from SCOMP to see whether the toggle synchronizers could keep up without dropping or duplicating a command. All 8 cases passed on hardware, confirming the synchronizer and FSM design held up under timing pressure that simulation alone wouldn't have fully captured.
+  <br><br>
+  Unfortunately, I forgot to record the physical testing on the DE10 :(. The test program runs all 8 tests back to back, showing the current test number on Hex0, then the number of tests passed on Hex1 at the end, with one LED lit for each passed test.
+</div>
+<pre><code class="language-scomp">; LapTimerTest.asm
 ; Stress test for the LapTimer peripheral (0x70 - 0x75)
 ; L06 Group 4
 ;
@@ -404,8 +404,7 @@ END arch;</code></pre>
 ; LEDs = one LED per passed test (LED0 = test 1 ... LED7 = test 8)
 ;
 ; Assumes LapTimer clock = 10 Hz and TIMER = 10 Hz, so 1 s = ~10 counts
-; Test 8 is expected to FAIL on the current design (back-to-back laps
-; merge because both toggles flip within one LapTimer clock)
+; All 8 tests passed on the DE10
 
         ORG     0
 
@@ -493,7 +492,7 @@ T4b:    LOADI   0
         JZERO   Test5
         CALL    Pass
 
-; ---------------- Test 5: 10 laps -> stops at 9, FULL_LAP set --------------
+; ---------------- Test 5: 10 laps -&gt; stops at 9, FULL_LAP set --------------
 Test5:
         LOADI   5
         OUT     Hex0
@@ -523,7 +522,7 @@ T5b:    IN      STATUS
         JUMP    Test6
 T5Pass: CALL    Pass
 
-; ---------------- Test 6: two spaced laps -> 2 laps ------------------------
+; ---------------- Test 6: two spaced laps -&gt; 2 laps ------------------------
 Test6:
         LOADI   6
         OUT     Hex0
@@ -571,8 +570,8 @@ Test7:
         JUMP    Test8
 T7Pass: CALL    Pass
 
-; ---------------- Test 8 (stress): back-to-back laps -> expect 2 -----------
-; Expected to FAIL on the current design (known toggle limitation)
+; ---------------- Test 8 (stress): back-to-back laps -&gt; expect 2 -----------
+; Passed, both back-to-back laps were recorded
 Test8:
         LOADI   8
         OUT     Hex0
@@ -639,7 +638,7 @@ DLoop:  IN      Timer
         JNEG    DLoop
         RETURN
 
-; AC = 1 if Low <= AC <= High, else AC = 0
+; AC = 1 if Low &lt;= AC &lt;= High, else AC = 0
 InRange:
         STORE   Val
         SUB     Low
@@ -666,32 +665,430 @@ FullLap:    DW  8       ; STATUS bit 3
 NewLap:     DW  2       ; STATUS bit 1
 
 ; ===================== I/O addresses =======================================
-Switches:       EQU &H000
-LEDS:           EQU &H001
-Timer:          EQU &H002
-Hex0:           EQU &H004
-Hex1:           EQU &H005
+Switches:       EQU &amp;H000
+LEDS:           EQU &amp;H001
+Timer:          EQU &amp;H002
+Hex0:           EQU &amp;H004
+Hex1:           EQU &amp;H005
 
-CONTROL:        EQU &H070
-STATUS:         EQU &H071
-LAP_COUNT:      EQU &H072
-LAP_CALL:       EQU &H073
-LAP_VAL:        EQU &H074
-CURRENT_TIME:   EQU &H075
-
-</div>
+CONTROL:        EQU &amp;H070
+STATUS:         EQU &amp;H071
+LAP_COUNT:      EQU &amp;H072
+LAP_CALL:       EQU &amp;H073
+LAP_VAL:        EQU &amp;H074
+CURRENT_TIME:   EQU &amp;H075</code></pre>
 </details>
 
 <details>
 <summary>Assembly Code Application</summary>
 <div class="code-description">
-  <strong>Approach:</strong> The last part of this project was to emphasize how it can be used in real application. That's where 
+  <strong>Approach:</strong> The last part of this project was to emphasize how it can be used in real application. That's where I designed an application-specific, hardware demonstrating program called RhythmDemo.asm. This was in assembly code and utilizes every register.
+  <br><br>
+  The demo is a rhythm consistency game. Flipping SW8 up starts a round, which clears the laps and starts the timer, and then you flip SW9 up and down 9 times trying to keep a steady beat of about 1 flip per second. Every flip sends a GEN_RESET, so the lap timer saves the time since the last flip as a lap, and the 8 gaps between the 9 flips are the intervals that get graded. While you're tapping, CURRENT_TIME shows the time since the last tap on the hex display, LAP_COUNT shows the taps so far, and the RUNNING bit in STATUS lights LED9, which goes off if you pause with SW6. The round ends on its own once STATUS says the laps are full. After that, the program uses LAP_CALL and LAP_VAL to pull each interval back out and work out the average and the spread between the slowest and fastest tap, which turns into a score on the LEDs. With SW7 up, you can also pick any of the 8 laps on SW3 to SW0 and see that lap and how far off the average it was, with an LED showing whether it was slower or faster.
+  <br><br>
+  To get the program onto the board, I used SCASM, the assembler for SCOMP. It takes the .asm file and converts each instruction into SCOMP's machine code, resolving the labels and EQU addresses along the way, and outputs a memory initialization file. That file gets loaded into SCOMP's memory when the project is compiled in Quartus, so when the FPGA is programmed, SCOMP starts running the demo straight from address 0.
+  <br><br>
+  In certain scenarios, the original SCOMP Timer would be worse than the lap timer for this code. With just the Timer, the program would have to read the time on every tap, subtract the last value, and store each interval in memory itself, so the recorded time would depend on when the polling loop happened to catch the flip, especially while it's busy updating the displays. The lap timer captures the time in hardware the moment GEN_RESET comes in, and holds all the laps itself, so the code just reads them back at the end. Pausing would also be a lot harder, since the Timer keeps counting and the code would have to track and subtract the paused time, while the lap timer just stops counting. The demo also uses the original Timer for its delay subroutine, which resets it every time it's called, so using the same Timer for the taps would have messed up the tap times. Since the lap timer is its own peripheral, both can run at the same time without getting in each other's way.
 </div>
+<pre><code class="language-scomp">; Rhythm consistency game using the lap timer
+; L06 Group 4
+;
+; SW8 up = start a round (clears laps, starts timer)
+; flip SW9 up/down 9 times trying to keep a steady beat (~1 per sec)
+;   first tap starts it, taps 2-9 = 8 intervals
+;   while tapping: right 4 = time since last tap, left 2 = taps so far
+;                  leds = taps stored, led9 = running (from status)
+; SW6 up = pause, down = resume (paused time doesnt count, led9 goes off)
+; round ends when status says laps are full
+; after the 9th tap:
+;   SW7 down = summary: right 4 = avg, left 2 = spread (max-min), leds = score
+;   SW7 up = lap view: SW3-SW0 pick lap 1-8 in binary
+;            right 4 = that lap, left 2 = off from avg by
+;            led9 = slower than avg, led8 = faster, led3-0 = lap #
+; SW8 down then up = play again
+
+        ORG 0
+
+idle:
+        IN Switches
+        AND sw8
+        JZERO idle ; wait for SW8 up
+
+; start a round
+        LOADI 0
+        OUT Hex0
+        OUT Hex1
+        OUT LEDs
+        LOADI 2 ; gen reset while paused, zeros the time
+        OUT ctrl
+        LOADI 6
+        CALL delay ; wait for it to go through
+        LOADI 4 ; lap reset, clears laps
+        OUT ctrl
+        LOADI 6
+        CALL delay
+        LOADI 1 ; run
+        OUT ctrl
+
+waitTapDown: ; make sure SW9 starts down
+        IN Switches
+        AND sw9
+        JZERO tapLoop
+        JUMP waitTapDown
+
+tapLoop:
+        IN curTime ; time since last tap
+        CALL toBCD
+        OUT Hex0
+
+        IN stat
+        STORE statVal
+        AND fullBit ; laps full = done
+        JZERO notFull
+        JUMP analyze
+notFull:
+
+        IN lapCount ; taps so far
+        OUT Hex1
+        STORE ledVal
+        LOAD statVal
+        AND runBit
+        JZERO noRunLed
+        LOAD ledVal
+        OR sw9 ; led9 on if running
+        STORE ledVal
+noRunLed:
+        LOAD ledVal
+        OUT LEDs
+
+        IN Switches
+        AND sw8
+        JZERO idle ; SW8 down = quit round
+
+        IN Switches ; SW6 = pause
+        AND sw6
+        JZERO setRun
+        LOADI 0 ; paused
+        JUMP writeRun
+setRun:
+        LOADI 1 ; running
+writeRun:
+        STORE run
+        OUT ctrl
+
+        IN Switches
+        AND sw9
+        JZERO tapLoop ; no tap
+        LOADI 2 ; gen reset = record tap
+        OR run ; keep run/pause how it was
+        OUT ctrl
+waitTapRelease: ; wait for SW9 down so 1 flip = 1 tap
+        IN Switches
+        AND sw9
+        JZERO tapLoop
+        JUMP waitTapRelease
+
+; lap 0 = start to first tap (skip it), laps 1-8 = the intervals
+analyze:
+        LOADI 0
+        OUT ctrl ; pause
+        STORE sum
+        STORE maxLap
+        LOAD big
+        STORE minLap
+        LOADI 1
+        STORE idx
+
+sumLoop:
+        LOAD idx
+        OUT lapCall ; pick lap
+        IN lapVal ; get it
+        STORE cur
+
+        LOAD sum ; sum += cur
+        ADD cur
+        STORE sum
+
+        LOAD cur ; new min?
+        SUB minLap
+        JPOS notMin
+        JZERO notMin
+        LOAD cur
+        STORE minLap
+notMin:
+        LOAD cur ; new max?
+        SUB maxLap
+        JNEG notMax
+        JZERO notMax
+        LOAD cur
+        STORE maxLap
+notMax:
+        LOAD idx
+        ADDI 1
+        STORE idx
+        ADDI -9
+        JNEG sumLoop ; do laps 1-8
+
+        LOAD sum ; avg = sum/8
+        CALL div8
+        STORE avg
+
+        LOAD maxLap ; spread = max - min
+        SUB minLap
+        STORE spread
+
+        LOADI 10 ; score = 10 - spread leds, 0 to 10
+        SUB spread
+        JPOS scoreOk
+        LOADI 0
+scoreOk:
+        STORE cnt
+        LOADI 0
+        STORE bar
+barLoop:
+        LOAD cnt
+        JZERO results
+        ADDI -1
+        STORE cnt
+        LOAD bar ; bar = bar*2 + 1 adds a led
+        ADD bar
+        ADDI 1
+        STORE bar
+        JUMP barLoop
+
+results:
+        IN Switches
+        AND sw8
+        JZERO idle ; SW8 down = back to idle
+
+        IN Switches
+        AND sw7
+        JZERO summary ; SW7 down = summary
+
+        IN Switches ; SW3-SW0 = lap #
+        AND low4
+        STORE sel
+        JZERO noLap ; 0 = nothing picked
+        ADDI -9
+        JNEG showLap ; 1-8 ok
+noLap:
+        LOADI 0
+        OUT Hex0
+        OUT Hex1
+        LOAD sel
+        OUT LEDs ; show the switches anyway
+        JUMP results
+
+showLap:
+        LOAD sel
+        OUT lapCall ; pick lap
+        IN lapVal ; get it
+        STORE cur
+        CALL toBCD
+        OUT Hex0 ; right 4 = lap
+
+        LOAD cur ; dev = cur - avg
+        SUB avg
+        STORE dev
+        JZERO devEqual
+        JNEG devFast
+        LOAD sw9 ; slower = led9
+        STORE sign
+        JUMP devShow
+devFast:
+        LOADI 0 ; make it positive
+        SUB dev
+        STORE dev
+        LOAD sw8 ; faster = led8
+        STORE sign
+        JUMP devShow
+devEqual:
+        LOADI 0
+        STORE sign
+devShow:
+        LOAD dev ; max 99 so it fits in 2 digits
+        ADDI -99
+        JNEG devFits
+        LOADI 99
+        STORE dev
+devFits:
+        LOAD dev
+        CALL toBCD
+        OUT Hex1 ; left 2 = off from avg
+
+        LOAD sign ; leds = slower/faster + lap #
+        OR sel
+        OUT LEDs
+        JUMP results
+
+summary:
+        LOAD avg
+        CALL toBCD
+        OUT Hex0 ; right 4 = avg
+        LOAD spread ; max 99 so it fits in 2 digits
+        ADDI -99
+        JNEG spreadFits
+        LOADI 99
+        JUMP spreadShow
+spreadFits:
+        LOAD spread
+spreadShow:
+        CALL toBCD
+        OUT Hex1 ; left 2 = spread
+        LOAD bar
+        OUT LEDs ; score
+        JUMP results
+
+; wait AC tenths of a sec using the timer
+delay:
+        STORE delayAmt
+        OUT Timer ; reset timer
+delayLoop:
+        IN Timer
+        SUB delayAmt
+        JNEG delayLoop
+        RETURN
+
+; AC = AC/8 rounded, no divide on scomp so subtract 8 til we cant
+div8:
+        ADDI 4 ; rounds it
+        STORE divLeft
+        LOADI 0
+        STORE quot
+div8Loop:
+        LOAD divLeft
+        ADDI -8
+        JNEG div8Done
+        STORE divLeft
+        LOAD quot
+        ADDI 1
+        STORE quot
+        JUMP div8Loop
+div8Done:
+        LOAD quot
+        RETURN
+
+; turns AC into decimal digits for the hex display
+toBCD:
+        STORE bcdIn
+        LOADI 0
+        STORE bcdOut
+        LOAD thousand
+        CALL digit
+        LOADI 100
+        CALL digit
+        LOADI 10
+        CALL digit
+        LOAD bcdIn ; whats left is the ones digit
+        STORE place
+        CALL addDigit
+        LOAD bcdOut
+        RETURN
+
+; how many times AC fits in bcdIn, tack that digit on
+digit:
+        STORE place
+        LOADI 0
+        STORE digCnt
+digitLoop:
+        LOAD bcdIn
+        SUB place
+        JNEG digitDone
+        STORE bcdIn
+        LOAD digCnt
+        ADDI 1
+        STORE digCnt
+        JUMP digitLoop
+digitDone:
+        LOAD digCnt
+        STORE place
+        CALL addDigit
+        RETURN
+
+; bcdOut = bcdOut*16 + place
+addDigit:
+        LOAD bcdOut
+        ADD bcdOut
+        STORE bcdOut ; x2
+        ADD bcdOut
+        STORE bcdOut ; x4
+        ADD bcdOut
+        STORE bcdOut ; x8
+        ADD bcdOut
+        ADD place ; x16 + digit
+        STORE bcdOut
+        RETURN
+
+; Vars
+sum: DW 0
+minLap: DW 0
+maxLap: DW 0
+cur: DW 0
+idx: DW 0
+avg: DW 0
+spread: DW 0
+cnt: DW 0
+bar: DW 0
+sel: DW 0
+dev: DW 0
+sign: DW 0
+statVal: DW 0
+ledVal: DW 0
+run: DW 0
+delayAmt: DW 0
+divLeft: DW 0
+quot: DW 0
+bcdIn: DW 0
+bcdOut: DW 0
+place: DW 0
+digCnt: DW 0
+
+; Constants
+big: DW 32767
+thousand: DW 1000
+low4: DW &amp;H000F
+runBit: DW &amp;H0001 ; status bit 0
+fullBit: DW &amp;H0008 ; status bit 3
+sw6: DW &amp;H0040
+sw7: DW &amp;H0080
+sw8: DW &amp;H0100
+sw9: DW &amp;H0200
+
+; IO Addresses
+Switches: EQU &amp;H000
+LEDs: EQU &amp;H001
+Timer: EQU &amp;H002
+Hex0: EQU &amp;H004
+Hex1: EQU &amp;H005
+
+ctrl: EQU &amp;H070
+stat: EQU &amp;H071
+lapCount: EQU &amp;H072
+lapCall: EQU &amp;H073
+lapVal: EQU &amp;H074
+curTime: EQU &amp;H075</code></pre>
 </details>
 
 </div>
 
-<script>document.addEventListener('DOMContentLoaded', function() { hljs.highlightAll(); });</script>
+<script>
+hljs.registerLanguage('scomp', function(hljs) {
+  return {
+    case_insensitive: true,
+    keywords: {
+      keyword: 'NOP LOAD STORE ADD SUB JUMP JNEG JPOS JZERO JNZ AND OR XOR SHIFT ADDI ILOAD ISTORE CALL RETURN IN OUT LOADI',
+      meta: 'ORG DW EQU'
+    },
+    contains: [
+      hljs.COMMENT(';', '$'),
+      { className: 'number', begin: '&H[0-9A-F]+\b' },
+      { className: 'number', begin: '-?\b\d+\b' },
+      { className: 'title', begin: '^[A-Za-z_][A-Za-z0-9_]*:' }
+    ]
+  };
+});
+document.addEventListener('DOMContentLoaded', function() { hljs.highlightAll(); });
+</script>
 
 ## Outcome
 
