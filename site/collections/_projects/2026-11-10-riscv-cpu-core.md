@@ -3059,7 +3059,7 @@ w = 2h, so 2h^2 = 505,128.83; h = 502.56, w = 1005.12 micrometers
 Core ~= 505,129 micrometers^2</pre>
   For the placement, I put both SRAMs side by side at the same height, with the data memory at (20, 80) and the instruction memory at (467.87, 80). Keeping them lined up at the same y pushes all the macro area to one side of the die, which leaves one big open region on the right and across the top for the standard cells instead of splitting them up into small pockets. The 20 and 80 micron offsets keep the SRAMs and their halos clear of the core offsets and the core power ring on the edges, and the gap between the two SRAMs leaves room for their halos and the block ring to fit between them.
   <br><br>
-  After the macros are placed, the floorplan script also sets up the power plan. The core power ring goes around the edge of the core on met4 and met5, with VSS on the outside and VDD on the inside, and a block ring goes around both SRAMs as one group. These rings are conductive metal that carry VDD and VSS around the core and the macros, so power can get to everything without a big voltage drop. Then sroute connects the rings to the SRAM power pins and standard cell rows, and power stripes are added every 40 microns, vertical on met4 and horizontal on met5, to make a grid across the whole core. Lastly, the input pins get spread along the left side and the output pins along the right.
+  Lastly, the floorplan script spreads the input pins along the left side and the output pins along the right.
 </div>
 <pre><code class="language-tcl"># ===== Floorplan ===== #
 
@@ -3106,7 +3106,30 @@ placeInstance $macro_name_2 467.87 80.0 -fixed
 addHaloToBlock {21 21 21 21} $macro_name_1
 addHaloToBlock {21 21 21 21} $macro_name_2
 
-# ===== Power Plan ===== #
+# ===== Spread Pins ===== #
+# moved to the end of the file to avoid conflicting with power stripes
+set pins_to_spread_in [dbget [dbget top.terms.isOutput 0 -p].name]
+set pins_to_spread_out [dbget [dbget top.terms.isOutput 1 -p].name]
+
+#input pins
+
+editPin -spreadType SIDE -side RIGHT \
+    -layerH met4 -layerV met3 \
+    -pin $pins_to_spread_out -fixOverlap 1
+
+editPin -spreadType SIDE -side LEFT \
+    -layerH met4 -layerV met3 \
+    -pin $pins_to_spread_in -fixOverlap 1</code></pre>
+</details>
+
+<details>
+<summary>Power Rings</summary>
+<div class="code-description">
+  <strong>Approach:</strong> After the macros are placed, the next step is the power plan. First, globalNetConnect ties every power and ground pin in the design to the global VDD and VSS nets, including the tie cells and the SRAM's own power pins (vpwrm, vpwrp, vpwra, and vpb go to VDD, and vgnd and vnb go to VSS). Then the core power ring goes around the edge of the core on met4 and met5, with VSS on the outside and VDD on the inside, and a block ring goes around both SRAMs as one group. These rings are conductive metal that carry VDD and VSS around the core and the macros, so power can get to everything without a big voltage drop.
+  <br><br>
+  Then sroute connects the rings to the SRAM power pins and standard cell rows, and power stripes are added every 40 microns, vertical on met4 and horizontal on met5, to make a grid across the whole core.
+</div>
+<pre><code class="language-tcl"># ===== Power Plan ===== #
 # ===== Define Global Nets ===== #
 globalNetConnect VDD \
     -type pgpin \
@@ -3294,29 +3317,7 @@ addStripe \
     -block_ring_bottom_layer_limit met4
     #-extend_to design_boundary \
 # Remove routing blockage
-##deleteRouteBlk -all
-
-# ===== Spread Pins ===== #
-# moved to the end of the file to avoid conflicting with power stripes
-set pins_to_spread_in [dbget [dbget top.terms.isOutput 0 -p].name]
-set pins_to_spread_out [dbget [dbget top.terms.isOutput 1 -p].name]
-
-#input pins
-
-editPin -spreadType SIDE -side RIGHT \
-    -layerH met4 -layerV met3 \
-    -pin $pins_to_spread_out -fixOverlap 1
-
-editPin -spreadType SIDE -side LEFT \
-    -layerH met4 -layerV met3 \
-    -pin $pins_to_spread_in -fixOverlap 1</code></pre>
-</details>
-
-<details>
-<summary>Power Rings</summary>
-<div class="code-description">
-  <strong>Approach:</strong> In progress.
-</div>
+##deleteRouteBlk -all</code></pre>
 </details>
 
 <details>
