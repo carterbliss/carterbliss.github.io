@@ -72,34 +72,6 @@ The peripheral uses a 6-register I/O interface so SCOMP instructions can control
 .code-accordion pre code.hljs {
   padding: 20px !important;
 }
-/* Accordion group */
-.code-accordion details.accordion-group {
-  border-color: #21262d;
-  background: #0d1117;
-  margin-bottom: 16px;
-}
-.code-accordion details.accordion-group > summary {
-  font-size: 17px;
-  color: #58a6ff;
-}
-.code-accordion details.accordion-group[open] > summary {
-  border-bottom-color: #21262d;
-}
-.accordion-group-body {
-  padding: 10px 12px;
-  background: #0d1117;
-}
-.accordion-group-body details:last-child {
-  margin-bottom: 0;
-}
-.accordion-group-body > .code-description {
-  border: 1px solid #30363d;
-  border-radius: 8px;
-  margin-bottom: 10px;
-}
-.accordion-group-body > .code-description:last-child {
-  margin-bottom: 0;
-}
 </style>
 
 <div class="code-accordion">
@@ -124,20 +96,15 @@ The peripheral uses a 6-register I/O interface so SCOMP instructions can control
 </div>
 </details>
 
-<details class="accordion-group">
-<summary>VHDL Design</summary>
-<div class="accordion-group-body">
-
-<div class="code-description">
-  <strong>Approach:</strong> The peripheral is entirely designed in VHDL on Quartus, and interfaces with SCOMP.vhd (the complete processor architecture file). When designing the VHDL for this peripheral, I heavily relied on my previous experience with VHDL, leading to finite state machine designs, lap arrays, and logic vectors to help the design. The design utilizes the IEEE standard library throughout and has the ports of chip select, data, clock, and resetn.
-  <br><br>
-  I utilize the 6 registers and make them into a state machine as well, however the way they are accessed are asynchronous to the laptimer clock, as they can be accessed by anytime from SCOMP, firing at 10 Mhz. Additionally, I add numerous helper variables that actively describe how the lap timer is working for the state machine, which will be described being accessed later. I also create time flags and variables to ...
-</div>
-
 <details>
-<summary>Entity</summary>
+<summary>VHDL Design</summary>
 <div class="code-description">
-  <strong>Approach:</strong> describe the libraries and ports
+  <strong>Approach:</strong> The peripheral is entirely designed in VHDL on Quartus, and interfaces with SCOMP.vhd (the complete processor architecture file). When designing the VHDL for this peripheral, I heavily relied on my previous experience with VHDL, leading to finite state machine designs, lap arrays, and logic vectors to help the design. The design utilizes the IEEE standard library throughout and has the ports of clock, resetn, the I/O address, read and write enables, and data.
+  <br><br>
+  I utilize the 6 registers and make them into a state machine as well, however the way they are accessed is asynchronous to the lap timer clock, as they can be accessed at any time from SCOMP, firing at 10 MHz. Additionally, I add numerous helper variables that actively describe how the lap timer is working for the state machine, which will be described being accessed later. I also create time flags and variables to keep track of when the time maxes out at 0xFFFF and when all the lap slots are full.
+</div>
+<div class="code-description">
+  <strong>Entity:</strong> The entity pulls in the IEEE libraries for the logic vectors and arithmetic, and the LPM library for lpm_bustri. The ports are the same ones SCOMP gives every I/O device, the clock, resetn, the 11-bit io_addr, io_read and io_write, and the 16-bit io_data, which is INOUT since the timer both takes commands off the bus and drives values back onto it.
 </div>
 <pre><code class="language-vhdl">LIBRARY IEEE;
 LIBRARY LPM;
@@ -161,12 +128,8 @@ ENTITY LapTimer IS
 		io_data  : INOUT STD_LOGIC_VECTOR(15 DOWNTO 0)
 	);
 END LapTimer;</code></pre>
-</details>
-
-<details>
-<summary>Signals</summary>
 <div class="code-description">
-  <strong>Approach:</strong> describe the types, signals, and helper variables
+  <strong>Signals:</strong> In the architecture I set up three types, REG_TYPE for which register is being accessed, STATE_TYPE for the four timer states (stopped, running, lap, and clear), and LAP_ARRAY, which is 9 slots of 16 bits for the stored laps. The signals are split into the bus side ones (the read and write enables, the RUN bit, and the toggles for GEN_RESET, LAP_RESET, and reading LAP_VAL), the synchronizer flip flops that bring those over to the timer clock, and the timer values and flags like time_cnt, lap_cnt, new_lap, full_time, and full_lap.
 </div>
 <pre><code class="language-vhdl">ARCHITECTURE arch OF LapTimer IS
 	TYPE REG_TYPE IS (ctrl, status, count, call, lap_val, cur_time, rsv);
@@ -205,12 +168,8 @@ END LapTimer;</code></pre>
 	SIGNAL new_lap   : STD_LOGIC;
 	SIGNAL full_time : STD_LOGIC;
 	SIGNAL full_lap  : STD_LOGIC;</code></pre>
-</details>
-
-<details>
-<summary>Address Decode</summary>
 <div class="code-description">
-  <strong>Approach:</strong> Once in the actual block code, first I decipher the asynchronous logic, as in which register is being accessed. ..describe what happens
+  <strong>Address Decode:</strong> Once in the actual block code, first I decipher the asynchronous logic, as in which register is being accessed. in_range checks that the upper 7 bits of io_addr land in the 0x70 to 0x7F block, then the low 4 bits pick the register, with anything from 0x76 up going to rsv since it's unused. rd_en and wr_en only go high when SCOMP is actually doing an IN or OUT to one of my addresses, and lap_rd flags when it's reading LAP_VAL specifically. This is also where full_lap gets set once there are 9 laps, and where lap_out grabs the lap picked in LAP_CALL, giving 0 if that lap hasn't been stored yet.
 </div>
 <pre><code class="language-vhdl">BEGIN
 	-- 0x70 - 0x7F, low 4 bits pick register
@@ -236,12 +195,8 @@ END LapTimer;</code></pre>
 	-- Selected lap, 0 if that lap hasnt been stored
 	lap_out &lt;= laps(CONV_INTEGER(lap_sel)) WHEN (lap_sel &lt; lap_cnt) ELSE
 	           x"0000";</code></pre>
-</details>
-
-<details>
-<summary>Bus Output</summary>
 <div class="code-description">
-  <strong>Approach:</strong> talk about lmp_bustri
+  <strong>Bus Output:</strong> out_data picks what goes on the bus based on which register is being read. The 4-bit registers get padded with zeros up to 16 bits, STATUS packs FULL_LAP, FULL_TIME, NEW_LAP, and RUNNING into the bottom 4 bits, and LAP_VAL and CURRENT_TIME go straight out at the full 16 bits. Since io_data is shared by every device on SCOMP, I used lpm_bustri, a tri-state buffer from the LPM library, so the timer only drives io_data during its own IN and stays at high impedance the rest of the time, so it doesn't fight the other devices on the bus.
 </div>
 <pre><code class="language-vhdl">	-- what goes on the bus
 	WITH reg SELECT
@@ -263,12 +218,8 @@ END LapTimer;</code></pre>
 		enabledt =&gt; rd_en,
 		tridata  =&gt; io_data
 	);</code></pre>
-</details>
-
-<details>
-<summary>Write Latch</summary>
 <div class="code-description">
-  <strong>Approach:</strong> describe how writes from SCOMP get latched
+  <strong>Write Latch:</strong> Writes from SCOMP are latched on the rising edge of wr_en, which is on the SCOMP side and not the timer clock. Writing to CONTROL sets the RUN bit from bit 0, and instead of sending GEN_RESET (bit 1) and LAP_RESET (bit 2) as pulses, they flip a toggle, since a short pulse could get missed crossing over to the timer clock, but a toggle stays changed until the timer sees it. Writing to LAP_CALL just saves which lap to read.
 </div>
 <pre><code class="language-vhdl">	-- Latch writes from SCOMP on the rising edge of write
 	PROCESS (wr_en, resetn)
@@ -295,12 +246,8 @@ END LapTimer;</code></pre>
 			END CASE;
 		END IF;
 	END PROCESS;</code></pre>
-</details>
-
-<details>
-<summary>Read Toggle and Request Detection</summary>
 <div class="code-description">
-  <strong>Approach:</strong> describe the toggles and edge detection
+  <strong>Read Toggle and Request Detection:</strong> The same toggle idea is used for reading LAP_VAL, where rd_tog flips on the falling edge of lap_rd, so once SCOMP finishes reading a lap, NEW_LAP can be cleared. On the timer side, each toggle goes through synchronizer flip flops, and a request is detected whenever the last two synced stages are different, which turns the toggle back into a single clock pulse the state machine can act on.
 </div>
 <pre><code class="language-vhdl">	-- Flip a toggle when SCOMP finishes reading LAP_VAL (clears NEW_LAP)
 	PROCESS (lap_rd, resetn)
@@ -316,12 +263,8 @@ END LapTimer;</code></pre>
 	gen_req &lt;= '1' WHEN (gen_s2 /= gen_s3) ELSE '0';
 	clr_req &lt;= '1' WHEN (clr_s2 /= clr_s3) ELSE '0';
 	rd_req  &lt;= '1' WHEN (rd_s2 /= rd_s3) ELSE '0';</code></pre>
-</details>
-
-<details>
-<summary>Timer State Machine</summary>
 <div class="code-description">
-  <strong>Approach:</strong> then talk about the sequential code
+  <strong>Timer State Machine:</strong> Then the sequential code is the timer state machine, which runs on the timer clock. Every clock it shifts the bus signals through the synchronizers and clears NEW_LAP if a lap was read. In stopped, it waits for a LAP_RESET, a GEN_RESET, or the RUN bit. In running, time_cnt counts up, and if it hits 0xFFFF it goes back to 0 without a lap and sets FULL_TIME. The lap state saves the current time into the next lap slot (unless all 9 are full), bumps the lap count, sets NEW_LAP, and resets the time, and the clear state erases all the stored laps, with both going back to running or stopped depending on the RUN bit. At the end, new requests get saved in gen_pend and clr_pend, so if a command comes in while the state machine is busy, it doesn't get lost.
 </div>
 <pre><code class="language-vhdl">	-- Timer state machine
 	PROCESS (clock, resetn)
@@ -439,9 +382,6 @@ END LapTimer;</code></pre>
 	END PROCESS;
 
 END arch;</code></pre>
-</details>
-
-</div>
 </details>
 
 <details>
